@@ -279,7 +279,7 @@ function sectionColumns(section, extra = []) {
 }
 
 function pdfLinkButton(invoice) {
-  return `<a class="action-link" href="/api/invoices/${invoice.id}/pdf" ` +
+  return `<a class="action-link" href="${invoicePdfUrl(invoice)}" ` +
     `target="_blank" rel="noopener">View PDF</a>`;
 }
 

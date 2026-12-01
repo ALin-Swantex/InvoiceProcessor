@@ -76,7 +76,7 @@ async function showInvoice(invoice) {
     setValue("preview-currency", invoice.currency || "GBP");
     setValue("correction-reason", invoice.correction_reason);
     applyPreviewConfidence(invoice);
-    pdfFrame.src = `/api/invoices/${invoice.id}/pdf`;
+    pdfFrame.src = invoicePdfUrl(invoice);
     const supplierSelect = document.getElementById("preview-supplier");
     supplierSelect.innerHTML = '<option value="">Loading suppliers…</option>';
     supplierSelect.disabled = true;
@@ -119,8 +119,7 @@ async function offerCompanyChoice(invoice) {
       ? `${options.supplier} has no approval route under ${invoice.company}.`
       : `The company could not be read from this ${options.supplier} invoice.`) +
     " Check who the invoice is addressed to and choose the company.";
-  document.getElementById("company-choice-pdf").src =
-    `/api/invoices/${invoice.id}/pdf`;
+  document.getElementById("company-choice-pdf").src = invoicePdfUrl(invoice);
   const container = document.getElementById("company-choice-options");
   container.innerHTML = "";
   for (const company of options.companies) {
@@ -654,7 +653,7 @@ function invoiceAnalysisHtml(invoice, includePdf = true) {
                 <div class="invoice-analysis">
                   ${includePdf ? `<iframe
                     class="invoice-analysis-pdf"
-                    src="/api/invoices/${invoice.id}/pdf"
+                    src="${invoicePdfUrl(invoice)}"
                     title="${invoice.document_type === "statement" ? "Statement" : "Invoice"} ${escapeAttr(invoice.irj_number || invoice.original_filename)} PDF"
                   ></iframe>` : ""}
                   <section class="invoice-analysis-fields" aria-label="Invoice analysis">

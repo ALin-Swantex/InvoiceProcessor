@@ -352,6 +352,13 @@ function escapeHtml(value) {
   return div.innerHTML;
 }
 
+// The record's creation time makes each invoice's PDF address unique, so a
+// browser never shows a PDF it saved for an earlier invoice with the same id
+// (a cleared database starts its ids again).
+function invoicePdfUrl(invoice) {
+  return `/api/invoices/${invoice.id}/pdf?v=${encodeURIComponent(invoice.created_at || "")}`;
+}
+
 // escapeHtml() leaves quotes alone, which is fine for element
 // text but not for attribute values built from file names or
 // supplier names. Use this for every title / aria-label.
