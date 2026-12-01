@@ -9,9 +9,10 @@ from app.invoices import InvoiceRecord, InvoiceStore
 # Duplicate detection.
 #
 # The suggested key is Company + Supplier + Supplier Invoice Number, with
-# invoice value and date as secondary evidence. A possible duplicate must be
-# placed in "Needs Review"; it must NEVER be automatically deleted or
-# silently merged -- a human always makes the final call.
+# invoice value and date as secondary evidence. A possible duplicate is
+# placed in "Needs Review"; it is never deleted or silently merged. Only when
+# the amount matches too does extraction cancel it as a duplicate on its own
+# (InvoiceLifecycle._cancel_sure_duplicate), which keeps the record.
 #
 # That primary key relies on Purchase Ledger having typed a supplier
 # invoice number in at confirmation time. AI extraction is currently a

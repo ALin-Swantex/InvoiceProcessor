@@ -664,6 +664,53 @@ def test_extraction_immediately_flags_matching_supplier_invoice_number(
     assert "matched on supplier invoice number" in str(duplicate.review_reason)
 
 
+def _existing_invoice(invoices: InvoiceStore, tmp_path: Path, value: float) -> int:
+    pdf = write_pdf(tmp_path / "original.pdf", b"%PDF-1.7\noriginal\n%%EOF")
+    original = invoices.add_from_outlook(
+        message={"id": "message-0"},
+        attachment={"id": "attachment-0", "name": "original.pdf"},
+        stored_path=pdf,
+    )
+    invoices.update_fields(
+        original.id,
+        company="Acme Trading Ltd",
+        supplier="Supplier Ltd",
+        supplier_invoice_number="INV-1001",
+        invoice_value=value,
+        status="Awaiting Sage Registration",
+    )
+    return original.id
+
+
+def test_duplicate_with_the_same_amount_is_cancelled_without_review(
+    tmp_path: Path,
+) -> None:
+    extractor, _ = extractor_for(llm_data())
+    lifecycle, invoices, resent_id = lifecycle_for(tmp_path, extractor)
+    original_id = _existing_invoice(invoices, tmp_path, 1250.75)
+
+    duplicate = lifecycle.run_extraction(resent_id)
+
+    assert duplicate.status == "Cancelled - Duplicate"
+    assert duplicate.duplicate_of_invoice_id == original_id
+    assert duplicate.cancelled_by == "Automatic duplicate check"
+    assert invoices.get(original_id).status == "Awaiting Sage Registration"
+
+
+def test_same_number_with_a_different_amount_waits_for_review(
+    tmp_path: Path,
+) -> None:
+    # A misread invoice number must not cancel a genuine invoice.
+    extractor, _ = extractor_for(llm_data())
+    lifecycle, invoices, resent_id = lifecycle_for(tmp_path, extractor)
+    original_id = _existing_invoice(invoices, tmp_path, 999.00)
+
+    duplicate = lifecycle.run_extraction(resent_id)
+
+    assert duplicate.status == "Needs Review"
+    assert duplicate.duplicate_of_invoice_id == original_id
+
+
 def test_extraction_cannot_overwrite_a_confirmed_invoice(tmp_path: Path) -> None:
     extractor, client = extractor_for(llm_data())
     lifecycle, invoices, invoice_id = lifecycle_for(tmp_path, extractor)
@@ -1314,7 +1361,7 @@ def test_a_company_chosen_by_the_name_check_goes_to_review(tmp_path: Path) -> No
     assert any("chosen from the known companies" in w for w in result.warnings)
 
 
-def test_auto_confirm_uses_the_real_routing_and_holds_duplicates(
+def test_auto_confirm_uses_the_real_routing_and_cancels_duplicates(
     tmp_path: Path,
 ) -> None:
     from app.approval_matrix import ApprovalMatrixStore
@@ -1335,7 +1382,7 @@ def test_auto_confirm_uses_the_real_routing_and_holds_duplicates(
     assert routed.irj_number
     assert routed.reviewed_by == "AI auto-confirm"
 
-    # The same invoice arriving again must wait for Purchase Ledger.
+    # The same invoice arriving again is cancelled as a duplicate.
     second_pdf = write_pdf(tmp_path / "again.pdf")
     again = invoices.add_from_outlook(
         message={"id": "message-2"},
@@ -1343,12 +1390,11 @@ def test_auto_confirm_uses_the_real_routing_and_holds_duplicates(
         stored_path=second_pdf,
     )
 
-    held = lifecycle.run_extraction(again.id)
+    cancelled = lifecycle.run_extraction(again.id)
 
-    assert held.status == "Needs Review"
-    assert held.duplicate_of_invoice_id == invoice_id
-    assert held.irj_number is None  # no IRJ number allocated to a duplicate
-    assert "duplicate" in str(held.review_reason)
+    assert cancelled.status == "Cancelled - Duplicate"
+    assert cancelled.duplicate_of_invoice_id == invoice_id
+    assert cancelled.irj_number is None  # no IRJ number allocated to a duplicate
 
 
 def test_unexpected_error_in_auto_confirm_leaves_invoice_in_needs_review(

@@ -22,6 +22,7 @@ def _is_unique_violation(error: BaseException) -> bool:
 
 
 AUTO_CONFIRM_ACTOR = "AI auto-confirm"
+DUPLICATE_CHECK_ACTOR = "Automatic duplicate check"
 
 # The company SharePoint folder (a CompanyFolderStructure attribute) for each
 # status. Awaiting AI Extraction (the Incoming folder) and Awaiting Sage

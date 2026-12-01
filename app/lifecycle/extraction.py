@@ -25,6 +25,7 @@ from app.invoice_number_validation import (
 from app.statuses import Status
 from app.lifecycle.common import (
     AUTO_CONFIRM_ACTOR,
+    DUPLICATE_CHECK_ACTOR,
     InvoiceExtractionUnavailableError,
     InvoiceLifecycleError,
 )
@@ -249,6 +250,13 @@ class ExtractionStage(LifecycleBase):
                 ),
                 invoice_id=invoice_id,
             )
+            if (
+                duplicate is not None
+                and duplicate.invoice_value is not None
+                and result.invoice_value is not None
+                and abs(duplicate.invoice_value - result.invoice_value) < 0.005
+            ):
+                return self._cancel_sure_duplicate(record)
             return record
         # Reached only when extraction is confident: every required field read,
         # no warnings, no duplicate, company and supplier known.
@@ -362,6 +370,21 @@ class ExtractionStage(LifecycleBase):
                 invoice_id=record.id,
             )
             return held
+
+    def _cancel_sure_duplicate(self, record: InvoiceRecord) -> InvoiceRecord:
+        """Cancel a duplicate whose company, supplier, invoice number and
+        amount all match an existing invoice, instead of leaving it for
+        review. If cancelling fails it simply stays in review."""
+        try:
+            return self.cancel_confirmed_duplicate(
+                record.id, recorded_by=DUPLICATE_CHECK_ACTOR
+            )
+        except Exception:
+            logger.exception(
+                "Invoice %s could not be cancelled as a duplicate; left in review.",
+                record.id,
+            )
+            return self._require_invoice(record.id)
 
     def _set_aside_non_invoice(
         self, invoice: InvoiceRecord, result: ExtractionResult
