@@ -155,6 +155,8 @@ def test_prompt_keeps_notes_to_real_doubts(tmp_path: Path) -> None:
     prompt = " ".join(client.messages.calls[0]["system"][0]["text"].split())
     assert "notes lists only what makes a returned value doubtful" in prompt
     assert "Do not note ordinary layout" in prompt
+    assert "do not note whether a company or supplier is in the lists" in prompt
+    assert "Do not lower certainty because you could not find a name" in prompt
 
 
 def test_prompt_maps_swan_and_castleview_companies(tmp_path: Path) -> None:
@@ -165,10 +167,10 @@ def test_prompt_maps_swan_and_castleview_companies(tmp_path: Path) -> None:
     extractor.extract(write_pdf(tmp_path / "invoice.pdf"))
 
     prompt = " ".join(client.messages.calls[0]["system"][0]["text"].split())
-    assert 'If the company name contains "SWAN"' in prompt
-    assert 'the company is SWAN: return "SWAN"' in prompt
-    assert 'If the company name contains "CASTLEVIEW"' in prompt
-    assert 'the company is CEL: return "CEL"' in prompt
+    assert 'A bill-to name containing "SWAN" in any capitalisation is SWAN' in prompt
+    assert '"SWAN MILL PAPER CO LTD" is SWAN' in prompt
+    assert '"Castleview Enterprises Ltd" is CEL' in prompt
+    assert "decides which company's SharePoint folders and approval route" in prompt
 
 
 def test_prompt_reads_currency_from_printed_clues(tmp_path: Path) -> None:
@@ -183,6 +185,32 @@ def test_prompt_reads_currency_from_printed_clues(tmp_path: Path) -> None:
     assert '"€", "EUR" or "EU" mean EUR' in prompt
     assert '"$", "USD", "US" or "USA" mean USD' in prompt
     assert 'Give certainty "high" when such a clue is printed' in prompt
+
+
+def test_prompt_lists_the_suppliers_that_bill_each_company(tmp_path: Path) -> None:
+    # A supplier that bills two companies is listed under both, so the model
+    # decides by the bill-to name; one billing a single company points to it.
+    extractor, client = extractor_for(llm_data())
+    reference = ReferenceData(
+        companies=(("SWAN", ()), ("CEL", ())),
+        suppliers=(("Supreme Freight", ()), ("Kent Bearings", ("KB",)), ("Lone Ltd", ())),
+        company_suppliers=(
+            ("SWAN", ("Supreme Freight", "Kent Bearings")),
+            ("CEL", ("Supreme Freight",)),
+        ),
+    )
+
+    extractor.extract(write_pdf(tmp_path / "invoice.pdf"), reference=reference)
+
+    names = client.messages.calls[0]["system"][1]["text"]
+    swan = names.split("Suppliers that bill SWAN:")[1].split("\n\n")[0]
+    cel = names.split("Suppliers that bill CEL:")[1].split("\n\n")[0]
+    assert "Supreme Freight" in swan and "Kent Bearings (also written: KB)" in swan
+    assert "Supreme Freight" in cel and "Kent Bearings" not in cel
+    assert "Other known suppliers:\n- Lone Ltd" in names
+    prompt = " ".join(client.messages.calls[0]["system"][0]["text"].split())
+    assert "A supplier listed under several companies can bill any of them" in prompt
+    assert "choose the one matching the invoice currency" in prompt
 
 
 def test_blank_effort_leaves_the_parameter_out(tmp_path: Path) -> None:
@@ -373,6 +401,77 @@ def test_values_found_in_the_document_text_pass(tmp_path: Path) -> None:
     result = extractor.extract(text_pdf(tmp_path))
 
     assert result.needs_review is False
+
+
+SEABRIDGE_REFERENCE = ReferenceData(
+    companies=(("SWAN", ("Swan Mill",)), ("CEL", ("Castleview",))),
+    suppliers=(
+        ("SEABRIDGE FREIGHT SERVICES UK LTD", ()),
+        ("Kent Bearings Ltd", ()),
+        ("KENT BEARINGS LIMITED", ()),
+        ("Other Freight Ltd", ()),
+    ),
+    company_suppliers=(
+        ("SWAN", ("SEABRIDGE FREIGHT SERVICES UK LTD", "Kent Bearings Ltd")),
+        ("CEL", ("KENT BEARINGS LIMITED", "Other Freight Ltd")),
+    ),
+)
+
+
+def test_supplier_is_matched_within_the_chosen_company_first(tmp_path: Path) -> None:
+    # Company first, then supplier: two register entries read the same once
+    # "Ltd"/"Limited" is ignored, and the one billing SWAN wins for SWAN.
+    extractor, client = extractor_for(
+        llm_data(company=field("SWAN"), supplier=field("Kent Bearings"))
+    )
+
+    result = extractor.extract(
+        write_pdf(tmp_path / "invoice.pdf"), reference=SEABRIDGE_REFERENCE
+    )
+
+    assert (result.company, result.supplier) == ("SWAN", "Kent Bearings Ltd")
+    assert len(client.messages.calls) == 1  # no second look was needed
+
+
+def seabridge_pdf(tmp_path: Path) -> Path:
+    # The supplier's name is only in the header image, so not in the text.
+    return write_pdf(
+        tmp_path / "seabridge.pdf",
+        sample_pdf(
+            "Issued To Swan Mill Paper Company Ltd",
+            ["Invoice Number INV-1001", "PO PO-500", "Total 1,250.75 GBP"],
+        ),
+    )
+
+
+def test_a_supplier_of_the_company_is_trusted_without_its_name_in_the_text(
+    tmp_path: Path,
+) -> None:
+    extractor, _ = extractor_for(
+        llm_data(
+            company=field("SWAN"),
+            supplier=field("Seabridge Freight Services UK"),
+        )
+    )
+
+    result = extractor.extract(seabridge_pdf(tmp_path), reference=SEABRIDGE_REFERENCE)
+
+    assert result.supplier == "SEABRIDGE FREIGHT SERVICES UK LTD"
+    assert not any("supplier name" in warning for warning in result.warnings)
+    assert result.field_confidences["supplier"] == 0.95
+
+
+def test_a_supplier_of_another_company_still_needs_its_name_in_the_text(
+    tmp_path: Path,
+) -> None:
+    extractor, _ = extractor_for(
+        llm_data(company=field("SWAN"), supplier=field("Other Freight Ltd"))
+    )
+
+    result = extractor.extract(seabridge_pdf(tmp_path), reference=SEABRIDGE_REFERENCE)
+
+    assert any("supplier name" in warning for warning in result.warnings)
+    assert result.field_confidences["supplier"] <= 0.30
 
 
 def test_values_missing_from_the_document_text_are_flagged(tmp_path: Path) -> None:
@@ -574,6 +673,21 @@ def lifecycle_for(
         extraction_runner=extractor.extract,
     )
     return lifecycle, invoices, record.id
+
+
+def test_lifecycle_lists_each_companys_suppliers_from_the_approval_routes(
+    tmp_path: Path,
+) -> None:
+    extractor, _ = extractor_for(llm_data())
+    lifecycle, _, _ = lifecycle_for(tmp_path, extractor)
+    # The seeded routes have Supplier Ltd under two companies.
+
+    reference = lifecycle._reference_data()
+
+    assert reference is not None
+    by_company = dict(reference.company_suppliers)
+    assert "Supplier Ltd" in by_company["Acme Trading Ltd"]
+    assert "Supplier Ltd" in by_company["Northfield Manufacturing"]
 
 
 def test_lifecycle_persists_partial_extraction_and_warnings(tmp_path: Path) -> None:

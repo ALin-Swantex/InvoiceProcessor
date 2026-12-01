@@ -14,7 +14,7 @@ from app.ai_extraction import (
     confidence_threshold,
     run_ai_extraction,
 )
-from app.approval_matrix import ApprovalMatrixStore
+from app.approval_matrix import ALL_COMPANIES, ApprovalMatrixStore
 from app.companies import CompanyStore
 from app.company_folders import FLAGGED_INVOICES_FOLDER, CompanyFolderStructure
 from app.document_classification import (
@@ -92,11 +92,19 @@ class LifecycleBase:
         try:
             companies = self.companies_store.list()
             suppliers = self.suppliers_store.list()
+            routes = self.approval_matrix_store.list()
         except Exception:
             return None  # extraction still works, just without name hints
+        by_company: dict[str, list[str]] = {}
+        for route in routes:
+            if route.company != ALL_COMPANIES:
+                by_company.setdefault(route.company, []).append(route.supplier)
         return ReferenceData(
             companies=tuple((c.name, tuple(c.aliases)) for c in companies),
             suppliers=tuple((s.name, tuple(s.aliases)) for s in suppliers),
+            company_suppliers=tuple(
+                (company, tuple(names)) for company, names in by_company.items()
+            ),
         )
 
     def _log_purchase_ledger(

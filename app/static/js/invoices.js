@@ -105,6 +105,7 @@ async function showInvoice(invoice) {
 // ask again over a choice already made.
 const companyChoiceOffered = new Set();
 async function offerCompanyChoice(invoice) {
+  if (!currentUser || currentUser.role !== "purchase_ledger") return;
   if (!invoice.supplier || companyChoiceOffered.has(invoice.id)) return;
   const response = await fetch(`/api/invoices/${invoice.id}/company-options`);
   if (!response.ok) return;

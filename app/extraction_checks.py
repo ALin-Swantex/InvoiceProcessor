@@ -46,17 +46,22 @@ def run_checks(
     text_layer: str,
     known_companies: Iterable[str] = (),
     company_names: Iterable[str] = (),
+    supplier_bills_company: bool = False,
     today: date | None = None,
 ) -> CheckOutcome:
     """Check extracted ``values`` against the document text and each other.
 
     ``company_names`` are the configured name and aliases of the extracted
     company; one of them must appear in the document text.
+    ``supplier_bills_company`` says the supplier is listed under that company,
+    which vouches for it when its name is only in an image (a logo header).
     """
     outcome = CheckOutcome()
     today = today or date.today()
 
-    _check_grounding(values, text_layer, outcome, tuple(company_names))
+    _check_grounding(
+        values, text_layer, outcome, tuple(company_names), supplier_bills_company
+    )
     _check_arithmetic(values, outcome)
     _check_amount(values, outcome)
     _check_date(values, today, outcome)
@@ -110,6 +115,7 @@ def _check_grounding(
     text_layer: str,
     outcome: CheckOutcome,
     company_names: tuple[str, ...] = (),
+    supplier_bills_company: bool = False,
 ) -> None:
     if len(text_layer.strip()) < MIN_TEXT_LAYER_CHARS:
         return  # scanned or empty text layer: nothing to compare against
@@ -135,7 +141,7 @@ def _check_grounding(
             for token in re.findall(r"[a-z0-9]+", supplier.casefold())
             if len(token) >= 3 and token not in _COMPANY_SUFFIXES
         ]
-        if tokens and tokens[0] not in squashed:
+        if tokens and tokens[0] not in squashed and not supplier_bills_company:
             outcome.flag(
                 "supplier",
                 UNGROUNDED_CAP,
