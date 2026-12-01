@@ -974,6 +974,35 @@ def _with_auto_confirm(lifecycle: InvoiceLifecycle, enabled: bool) -> list[dict[
     return calls
 
 
+def test_document_that_is_surely_not_an_invoice_is_set_aside(tmp_path: Path) -> None:
+    extractor, _ = extractor_for(
+        llm_data(
+            document_type="other",
+            document_type_certainty="high",
+            document_type_reason="A customs import declaration, not an invoice.",
+        )
+    )
+    lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
+    calls = _with_auto_confirm(lifecycle, True)
+
+    result = lifecycle.run_extraction(invoice_id)
+
+    assert result.status == "Not an Invoice"
+    assert "customs import declaration" in str(result.review_reason)
+    assert calls == []
+
+
+def test_document_that_may_not_be_an_invoice_waits_for_review(tmp_path: Path) -> None:
+    extractor, _ = extractor_for(
+        llm_data(document_type="other", document_type_certainty="medium")
+    )
+    lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
+
+    result = lifecycle.run_extraction(invoice_id)
+
+    assert result.status == "Needs Review"
+
+
 def test_confident_invoice_is_confirmed_automatically_when_switched_on(
     tmp_path: Path,
 ) -> None:

@@ -8,6 +8,7 @@ INVOICES_ROOT = "Invoices"
 INCOMING_INVOICES_FOLDER = "Invoices/Incoming Invoices"
 FLAGGED_INVOICES_FOLDER = "Invoices/Flagged Invoices"
 REJECTED_INVOICES_FOLDER = "Invoices/Rejected Invoices"
+NOT_INVOICES_FOLDER = "Invoices/Not Invoices"
 STATEMENTS_ROOT = "Statements"
 
 

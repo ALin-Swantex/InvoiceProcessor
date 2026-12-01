@@ -16,7 +16,7 @@ function statusTone(status) {
   const value = String(status || "");
   if (/^(Rejected|Cancelled)/.test(value)) return "danger";
   if (/On Hold|Query|Issue|Needs Review/.test(value)) return "warn";
-  if (/^(Reconciled|Statement Filed)/.test(value)) return "neutral";
+  if (/^(Reconciled|Statement Filed|Not an Invoice)/.test(value)) return "neutral";
   if (/^(Approved|Paid)/.test(value)) return "success";
   if (/PO Matching|Sage Registration/.test(value)) return "violet";
   return "info";

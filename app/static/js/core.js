@@ -18,7 +18,7 @@ const SECTION_STATUSES = {
   "payment-foreign-poa": ["Approved for Payment - Foreign POA", "Foreign Payment / Awaiting Allocation"],
   "reconciliation": ["Paid / Awaiting Bank Reconciliation"],
   "complete": ["Reconciled / Complete", "Statement Filed"],
-  "rejected": ["Rejected", "Cancelled - Duplicate"],
+  "rejected": ["Rejected", "Cancelled - Duplicate", "Not an Invoice"],
 };
 // Which nav tabs each signed-in role may view. "admin" is a
 // config panel, not an invoice-status tab, and is only ever

@@ -40,6 +40,9 @@ class Status:
     REJECTED = "Rejected"
     CANCELLED_DUPLICATE = "Cancelled - Duplicate"
     STATEMENT_FILED = "Statement Filed"
+    # Set aside at extraction: the model was sure the PDF is not an invoice
+    # (a customs declaration, a delivery note).
+    NOT_AN_INVOICE = "Not an Invoice"
 
 
 def awaiting_approval(level: int) -> str:
@@ -57,4 +60,5 @@ TERMINAL_STATUSES = (
     Status.STATEMENT_FILED,
     Status.REJECTED,
     Status.CANCELLED_DUPLICATE,
+    Status.NOT_AN_INVOICE,
 )

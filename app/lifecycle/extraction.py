@@ -12,7 +12,9 @@ from app.ai_extraction import (
     ExtractionConfigurationError,
     ExtractionResult,
     ExtractionServiceError,
+    confidence_threshold,
 )
+from app.company_folders import NOT_INVOICES_FOLDER
 from app.document_classification import DocumentClassification
 from app.duplicates import duplicate_reference, find_possible_duplicate
 from app.invoices import InvoiceRecord
@@ -106,6 +108,12 @@ class ExtractionStage(LifecycleBase):
                     ),
                 ),
             )
+        if (
+            result.document_type == "other"
+            and (result.document_classification_confidence or 0.0)
+            >= confidence_threshold(self.configuration_getter)
+        ):
+            return self._set_aside_non_invoice(invoice, result)
         warnings = list(result.warnings)
         company = result.company
         supplier = result.supplier
@@ -277,9 +285,10 @@ class ExtractionStage(LifecycleBase):
         return record
 
     def _save_extraction_outcome(
-        self, invoice: InvoiceRecord, **fields: object
+        self, invoice: InvoiceRecord, folder: str | None = None, **fields: object
     ) -> InvoiceRecord:
-        """Save what extraction found, then move the PDF to Flagged.
+        """Save what extraction found, then move the PDF to Flagged (or to
+        ``folder``).
 
         Extraction can take a while; if Purchase Ledger confirmed the invoice
         meanwhile, this stale result must not move its PDF back or overwrite
@@ -291,7 +300,12 @@ class ExtractionStage(LifecycleBase):
             invoice.id, Status.AWAITING_EXTRACTION, **fields
         )
         if record is not None:
-            self._move_to_flagged(invoice)
+            if folder is None:
+                self._move_to_flagged(invoice)
+            else:
+                self._move_pdf_in_sharepoint(
+                    invoice, folder, self._filed_filename(invoice)
+                )
             return record
         current = self._require_invoice(invoice.id)
         raise InvoiceLifecycleError(
@@ -348,6 +362,35 @@ class ExtractionStage(LifecycleBase):
                 invoice_id=record.id,
             )
             return held
+
+    def _set_aside_non_invoice(
+        self, invoice: InvoiceRecord, result: ExtractionResult
+    ) -> InvoiceRecord:
+        """Keep a document the model is sure is not an invoice (a customs
+        declaration, a delivery note) out of the work queues."""
+        reason = (
+            result.document_classification_reason or "The PDF is not an invoice."
+        )
+        record = self._save_extraction_outcome(
+            invoice,
+            folder=NOT_INVOICES_FOLDER,
+            document_type="other",
+            document_classification_confidence=result.document_classification_confidence,
+            document_classification_reason=reason,
+            ai_review_warnings=reason,
+            status=Status.NOT_AN_INVOICE,
+            review_return_status=None,
+            review_reason=f"Not an invoice: {reason}",
+        )
+        self._log_purchase_ledger(
+            event_type="not_an_invoice",
+            message=(
+                f"'{invoice.original_filename}' is not an invoice and was set "
+                f"aside: {reason}"
+            ),
+            invoice_id=invoice.id,
+        )
+        return record
 
     def _flag_detected_statement(
         self,

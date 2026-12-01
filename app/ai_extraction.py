@@ -811,6 +811,7 @@ class ClaudeInvoiceExtractor:
                 if score > 0.0
             },
             warnings=tuple(warnings),
+            document_type=document_type,
             document_classification_confidence=type_certainty,
             document_classification_reason=reason,
             failed_checks=tuple(sorted(outcome.caps)),
