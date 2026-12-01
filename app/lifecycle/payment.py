@@ -70,6 +70,19 @@ class PaymentStage(LifecycleBase):
         }
         return aliases.get(normalized)
 
+    @staticmethod
+    def _route_by_currency(routes: set[str | None], currency: str | None) -> str | None:
+        """Choose between a supplier's accounts by the invoice currency: a
+        foreign-currency invoice is paid by Foreign POA, a GBP one by its only
+        domestic method. None when that still leaves a choice."""
+        code = (currency or "").strip().upper()
+        if not code:
+            return None
+        if code != "GBP":
+            return "foreign_poa" if "foreign_poa" in routes else None
+        domestic = routes - {"foreign_poa"}
+        return next(iter(domestic)) if len(domestic) == 1 else None
+
     def auto_route_for_payment(self, invoice_id: int) -> InvoiceRecord:
         invoice = self._require_invoice(invoice_id)
         if invoice.status not in (Status.APPROVED, Status.PAYMENT_ROUTING_ISSUE):
@@ -104,7 +117,12 @@ class PaymentStage(LifecycleBase):
             elif invalid:
                 reason = f"Unsupported supplier payment method: {invalid[0]}."
             elif len(configured) > 1:
-                reason = "Supplier account profiles contain conflicting payment methods."
+                route = self._route_by_currency(configured, invoice.currency)
+                if route is None:
+                    reason = (
+                        "Supplier account profiles contain conflicting payment "
+                        "methods, and the invoice currency does not decide between them."
+                    )
             else:
                 route = next(iter(configured))
         if route is not None:

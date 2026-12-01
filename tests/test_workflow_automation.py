@@ -141,3 +141,45 @@ def test_rejection_emails_purchase_ledger_with_rejected_queue_link(
     assert sent[0][0] == "ledger@example.test"
     assert "PO does not match" in sent[0][1]
     assert "?tab=rejected" in sent[0][1]
+
+
+@pytest.mark.parametrize(
+    ("methods", "currency", "expected_status"),
+    [
+        # One supplier with a GBP account paid by BACS and foreign accounts:
+        # the invoice currency picks the account.
+        (("BACS", "Foreign POA", "Foreign POA"), "USD", "Approved for Payment - Foreign POA"),
+        (("BACS", "Foreign POA", "Foreign POA"), "GBP", "Approved for Payment - BACS"),
+        (("BACS", "Foreign POA"), None, "Payment Routing Issue / On Hold"),
+        (("BACS", "Bankline", "Foreign POA"), "GBP", "Payment Routing Issue / On Hold"),
+        (("BACS", "Bankline"), "EUR", "Payment Routing Issue / On Hold"),
+    ],
+)
+def test_conflicting_payment_methods_are_resolved_by_the_invoice_currency(
+    tmp_path: Path,
+    methods: tuple[str, ...],
+    currency: str | None,
+    expected_status: str,
+) -> None:
+    lifecycle, store, invoice_id = lifecycle_with_invoice(tmp_path)
+    for number, method in enumerate(methods):
+        lifecycle.supplier_terms_store.upsert(
+            company="Acme Trading Ltd",
+            supplier="Supplier Ltd",
+            supplier_account_number=f"ACC{number}",
+            default_payment_method=method,
+        )
+    store.update_fields(
+        invoice_id,
+        status="Approved",
+        company="Acme Trading Ltd",
+        supplier="Supplier Ltd",
+        currency=currency,
+        irj_number="000004",
+    )
+
+    routed = lifecycle.auto_route_for_payment(invoice_id)
+
+    assert routed.status == expected_status
+    if expected_status.startswith("Payment Routing Issue"):
+        assert "conflicting payment methods" in str(routed.hold_reason)
