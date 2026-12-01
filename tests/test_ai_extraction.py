@@ -155,6 +155,7 @@ def test_prompt_keeps_notes_to_real_doubts(tmp_path: Path) -> None:
     prompt = " ".join(client.messages.calls[0]["system"][0]["text"].split())
     assert "notes lists only what makes a returned value doubtful" in prompt
     assert "Do not note ordinary layout" in prompt
+    assert "left out by the trimming are not missing pages" in prompt
     assert "do not note whether a company or supplier is in the lists" in prompt
     assert "Do not lower certainty because you could not find a name" in prompt
 
@@ -210,7 +211,8 @@ def test_prompt_lists_the_suppliers_that_bill_each_company(tmp_path: Path) -> No
     assert "Other known suppliers:\n- Lone Ltd" in names
     prompt = " ".join(client.messages.calls[0]["system"][0]["text"].split())
     assert "A supplier listed under several companies can bill any of them" in prompt
-    assert "choose the one matching the invoice currency" in prompt
+    assert "choose the one naming the invoice currency" in prompt
+    assert "Choosing a business's currency entry by the invoice currency is not a doubt" in prompt
 
 
 def test_blank_effort_leaves_the_parameter_out(tmp_path: Path) -> None:

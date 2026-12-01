@@ -33,7 +33,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
 DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_ESCALATION_EFFORT = "high"
-PROMPT_VERSION = "llm-v12"
+PROMPT_VERSION = "llm-v14"
 MAX_OUTPUT_TOKENS = 16000
 
 # These fields are required before automation may present an invoice as
@@ -265,17 +265,20 @@ Rules:
   the listed name exactly, even if the invoice prints it differently (fuller
   or shorter, Ltd or Limited, "&" or "and", abbreviated, another
   capitalisation, a trading name). Look first among the suppliers that bill
-  the company you chose. When a supplier has several entries that differ only
-  by currency or account (for example "X LTD" and "X LTD USD"), choose the one
-  matching the invoice currency, and the plain name for GBP. If no listed
-  supplier is the same business, return the name as printed.
+  the company you chose. When a supplier has several entries for the same
+  business that name a currency or account (for example "X Services Ltd",
+  "X SERVICES LTD EUR" and "X USD A/C"), choose the one naming the invoice
+  currency (USD, $, EUR, €), and the entry without a currency for GBP. If no
+  listed supplier is the same business, return the name as printed.
 - A supplier listed under one company only bills that company, which can
   confirm the company. A supplier listed under several companies can bill any
   of them, so decide the company by who the invoice is addressed to, never by
   the supplier alone.
 - For company and supplier, certainty is "high" when the name is clearly
   printed and you are sure which business it is, "medium" when you chose
-  between similar listed entries, "low" when the name is unclear. Do not lower
+  between similar listed entries for what may be different businesses, "low"
+  when the name is unclear. Choosing a business's currency entry by the
+  invoice currency is not a doubt: keep certainty "high". Do not lower
   certainty because you could not find a name in the long lists below: the
   system matches names to the lists itself.
 - invoice_value is the total payable including tax. net_amount and tax_amount
@@ -304,8 +307,9 @@ Rules:
   to pay without a person looking (handwriting, a missing page, several
   conflicting totals, a duplicate copy stamp, an unreadable field). Do not note
   ordinary layout (a cover or address page, details on a later page) or a
-  placeholder you returned as null (a PO printed as "TBC" or "N/A"). Use an
-  empty list if nothing.
+  placeholder you returned as null (a PO printed as "TBC" or "N/A"). Middle
+  pages left out by the trimming are not missing pages: do not note them. Use
+  an empty list if nothing.
   You do not know today's date, so do not note whether a date is in the past
   or the future: the system checks dates itself. Likewise do not note whether
   a company or supplier is in the lists below: the system checks names itself.
