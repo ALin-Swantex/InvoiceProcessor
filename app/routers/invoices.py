@@ -431,6 +431,9 @@ def get_invoice_pdf(
         media_type="application/pdf",
         filename=invoice.original_filename,
         content_disposition_type="inline",
+        # Never reuse a saved copy: an invoice id can point at another PDF
+        # later (a cleared database starts its ids again).
+        headers={"Cache-Control": "no-store"},
     )
 
 

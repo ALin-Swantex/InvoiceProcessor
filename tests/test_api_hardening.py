@@ -195,6 +195,24 @@ def test_manual_upload_offline_ignores_directories_in_filename(
     assert stored.parent == tmp_path / "uploads"
 
 
+def test_invoice_pdf_is_never_cached_by_the_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.main.ai_extraction_configured", lambda: False)
+    monkeypatch.setenv("MANUAL_UPLOAD_DIR", str(tmp_path / "uploads"))
+    client = client_for(tmp_path)
+    login(client, "purchase.ledger", "ChangeMe-PL1!")
+    invoice_id = client.post(
+        "/api/invoices/manual-upload",
+        files={"file": ("invoice.pdf", VALID_PDF_BYTES, "application/pdf")},
+    ).json()["id"]
+
+    response = client.get(f"/api/invoices/{invoice_id}/pdf")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+
 def test_manual_upload_rejects_oversized_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
