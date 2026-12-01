@@ -157,8 +157,9 @@ def test_prompt_keeps_notes_to_real_doubts(tmp_path: Path) -> None:
     assert "Do not note ordinary layout" in prompt
 
 
-def test_prompt_maps_any_swan_company_to_swan(tmp_path: Path) -> None:
-    # Bill-to names such as "SWAN MILL PAPER CO" belong to the SWAN company.
+def test_prompt_maps_swan_and_castleview_companies(tmp_path: Path) -> None:
+    # Bill-to names such as "SWAN MILL PAPER CO" belong to SWAN, and
+    # "Castleview Enterprises Ltd" to CEL.
     extractor, client = extractor_for(llm_data())
 
     extractor.extract(write_pdf(tmp_path / "invoice.pdf"))
@@ -166,6 +167,8 @@ def test_prompt_maps_any_swan_company_to_swan(tmp_path: Path) -> None:
     prompt = " ".join(client.messages.calls[0]["system"][0]["text"].split())
     assert 'If the company name contains "SWAN"' in prompt
     assert 'the company is SWAN: return "SWAN"' in prompt
+    assert 'If the company name contains "CASTLEVIEW"' in prompt
+    assert 'the company is CEL: return "CEL"' in prompt
 
 
 def test_prompt_reads_currency_from_printed_clues(tmp_path: Path) -> None:
