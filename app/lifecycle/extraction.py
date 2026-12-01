@@ -367,14 +367,15 @@ class ExtractionStage(LifecycleBase):
         self, invoice: InvoiceRecord, result: ExtractionResult
     ) -> InvoiceRecord:
         """Keep a document the model is sure is not an invoice (a customs
-        declaration, a delivery note) out of the work queues."""
+        declaration, a delivery note) out of the work queues. The status says
+        so; document_type stays "invoice" because PostgreSQL only allows
+        "invoice" or "statement" there."""
         reason = (
             result.document_classification_reason or "The PDF is not an invoice."
         )
         record = self._save_extraction_outcome(
             invoice,
             folder=NOT_INVOICES_FOLDER,
-            document_type="other",
             document_classification_confidence=result.document_classification_confidence,
             document_classification_reason=reason,
             ai_review_warnings=reason,

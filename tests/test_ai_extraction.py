@@ -989,6 +989,8 @@ def test_document_that_is_surely_not_an_invoice_is_set_aside(tmp_path: Path) -> 
 
     assert result.status == "Not an Invoice"
     assert "customs import declaration" in str(result.review_reason)
+    # PostgreSQL's invoices_document_type_check allows only these two.
+    assert result.document_type in {"invoice", "statement"}
     assert calls == []
 
 
