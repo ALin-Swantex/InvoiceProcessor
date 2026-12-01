@@ -759,12 +759,22 @@
               </label>
               <button type="submit" class="primary">Add supplier</button>
             </form>
+            <div class="metrics-toolbar table-toolbar">
+              <label>Search suppliers
+                <input id="admin-supplier-filter" type="search" placeholder="Name, alias, company or contact">
+              </label>
+            </div>
             <div id="admin-suppliers-table"></div>
           </div>
 
           <div class="admin-block">
             <h3>Supplier payment settings</h3>
             <p class="admin-help">Account numbers, payment methods and terms per invoice company, created by the bulk import.</p>
+            <div class="metrics-toolbar table-toolbar">
+              <label>Search payment settings
+                <input id="admin-supplier-terms-filter" type="search" placeholder="Supplier, company, account or payment method">
+              </label>
+            </div>
             <div id="admin-supplier-terms-table"></div>
           </div>
 

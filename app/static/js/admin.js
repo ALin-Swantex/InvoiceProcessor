@@ -110,10 +110,19 @@ function renderAdminCompanies(companies) {
   );
 }
 
+// The search boxes only re-render their table from the cached rows.
+function matchesSearch(inputId, values) {
+  const query = document.getElementById(inputId).value.trim().toLowerCase();
+  return !query || values.filter(Boolean).join(" ").toLowerCase().includes(query);
+}
+
 function renderAdminSuppliers(suppliers, matrix, supplierTerms) {
+  const visible = suppliers.filter(s => matchesSearch("admin-supplier-filter", [
+    s.name, ...(s.aliases || []), s.default_company, s.contact_email,
+  ]));
   renderCompanyGroupedTables(
     document.getElementById("admin-suppliers-table"),
-    suppliersGroupedByCompany(suppliers, matrix, supplierTerms),
+    suppliersGroupedByCompany(visible, matrix, supplierTerms),
     [
       { label: "Name", value: s => s.name },
       { label: "Aliases", value: s => (s.aliases || []).join(", ") },
@@ -174,9 +183,13 @@ function renderAdminSuppliers(suppliers, matrix, supplierTerms) {
 }
 
 function renderAdminSupplierTerms(supplierTerms) {
+  const visible = supplierTerms.filter(t => matchesSearch("admin-supplier-terms-filter", [
+    t.supplier, t.company, t.supplier_account_number, t.default_payment_method,
+    t.payment_terms_notice, t.bank_account,
+  ]));
   renderCompanyGroupedTables(
     document.getElementById("admin-supplier-terms-table"),
-    rowsGroupedByCompany(supplierTerms),
+    rowsGroupedByCompany(visible),
     [
       { label: "Supplier company", value: t => t.supplier },
       { label: "Account no.", value: t => t.supplier_account_number },
@@ -567,6 +580,17 @@ document.getElementById("admin-matrix-email-filter").addEventListener(
   "change",
   renderAdminMatrixTable
 );
+
+for (const [inputId, render] of [
+  ["admin-supplier-filter", () => renderAdminSuppliers(adminSuppliers, adminMatrix, adminSupplierTerms)],
+  ["admin-supplier-terms-filter", () => renderAdminSupplierTerms(adminSupplierTerms)],
+]) {
+  let timer = null;
+  document.getElementById(inputId).addEventListener("input", () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(render, 250);
+  });
+}
 
 document.getElementById("admin-companies-config").addEventListener(
   "toggle",

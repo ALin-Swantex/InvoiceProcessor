@@ -87,6 +87,8 @@ def test_invoice_review_interface_contains_required_sections(tmp_path) -> None:
     assert has("# = digit, @ = letter, * = letter or digit")
     assert has('<select id="admin-matrix-company" required>')
     assert has('<select id="admin-matrix-supplier" required>')
+    assert has('<input id="admin-supplier-filter" type="search"')
+    assert has('<input id="admin-supplier-terms-filter" type="search"')
     assert has("All invoice companies")
     assert has('id="admin-edit-dialog"')
     assert has("function openAdminEditor")
