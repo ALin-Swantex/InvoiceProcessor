@@ -33,7 +33,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
 DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_ESCALATION_EFFORT = "high"
-PROMPT_VERSION = "llm-v14"
+PROMPT_VERSION = "llm-v15"
 MAX_OUTPUT_TOKENS = 16000
 
 # These fields are required before automation may present an invoice as
@@ -291,7 +291,12 @@ Rules:
   "high" when such a clue is printed and no clue points to another currency;
   quote the clue as the evidence.
 - purchase_order_number is the customer's PO reference if one is printed;
-  otherwise null.
+  otherwise null. The customer's own reference is the PO whatever its label
+  ("Your P.O. No", "Your Order No", "Your Reference", "Customer reference",
+  "Order numbers / reference"), even when printed slightly out of line with
+  the label. Return it in full exactly as printed, with every part, suffix and
+  separator (for example "P166648-2" or "SP239289 / S554930"). Give certainty
+  "high" when it is clearly printed under such a label.
 - Never guess. If a value is absent or unreadable, return null for it with
   certainty "low".
 - For every value give a short verbatim evidence quote copied from the document

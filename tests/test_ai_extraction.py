@@ -155,6 +155,9 @@ def test_prompt_keeps_notes_to_real_doubts(tmp_path: Path) -> None:
     prompt = " ".join(client.messages.calls[0]["system"][0]["text"].split())
     assert "notes lists only what makes a returned value doubtful" in prompt
     assert "Do not note ordinary layout" in prompt
+    assert "The customer's own reference is the PO whatever its label" in prompt
+    assert 'Return it in full exactly as printed' in prompt
+    assert '"SP239289 / S554930"' in prompt
     assert "left out by the trimming are not missing pages" in prompt
     assert "do not note whether a company or supplier is in the lists" in prompt
     assert "Do not lower certainty because you could not find a name" in prompt
