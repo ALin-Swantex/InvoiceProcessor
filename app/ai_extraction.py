@@ -33,7 +33,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
 DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_ESCALATION_EFFORT = "high"
-PROMPT_VERSION = "llm-v6"
+PROMPT_VERSION = "llm-v7"
 MAX_OUTPUT_TOKENS = 16000
 
 # These fields are required before automation may present an invoice as
@@ -244,7 +244,11 @@ Rules:
   are the amounts before and for tax when the document shows them.
 - invoice_date is the invoice (tax point) date as YYYY-MM-DD. Read ambiguous
   numeric dates as day/month/year (UK).
-- currency is a three-letter ISO 4217 code such as GBP, EUR or USD.
+- currency is a three-letter ISO 4217 code such as GBP, EUR or USD. Use the
+  printed clues: "£", "GBP", "UK", "GB" or a GB VAT number mean GBP; "€",
+  "EUR" or "EU" mean EUR; "$", "USD", "US" or "USA" mean USD. Give certainty
+  "high" when such a clue is printed and no clue points to another currency;
+  quote the clue as the evidence.
 - purchase_order_number is the customer's PO reference if one is printed;
   otherwise null.
 - Never guess. If a value is absent or unreadable, return null for it with

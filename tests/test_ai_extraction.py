@@ -168,6 +168,20 @@ def test_prompt_maps_any_swan_company_to_swan(tmp_path: Path) -> None:
     assert 'the company is SWAN: return "SWAN"' in prompt
 
 
+def test_prompt_reads_currency_from_printed_clues(tmp_path: Path) -> None:
+    # A printed "£", "UK" or "GB" is enough to be sure of GBP (and likewise
+    # for EUR and USD), so the currency does not hold an invoice back.
+    extractor, client = extractor_for(llm_data())
+
+    extractor.extract(write_pdf(tmp_path / "invoice.pdf"))
+
+    prompt = " ".join(client.messages.calls[0]["system"][0]["text"].split())
+    assert '"£", "GBP", "UK", "GB" or a GB VAT number mean GBP' in prompt
+    assert '"€", "EUR" or "EU" mean EUR' in prompt
+    assert '"$", "USD", "US" or "USA" mean USD' in prompt
+    assert 'Give certainty "high" when such a clue is printed' in prompt
+
+
 def test_blank_effort_leaves_the_parameter_out(tmp_path: Path) -> None:
     client = FakeClient(llm_data())
     ClaudeInvoiceExtractor(ExtractionSettings(effort=""), client=client).extract(
