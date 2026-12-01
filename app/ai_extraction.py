@@ -33,7 +33,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
 DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_ESCALATION_EFFORT = "high"
-PROMPT_VERSION = "llm-v5"
+PROMPT_VERSION = "llm-v6"
 MAX_OUTPUT_TOKENS = 16000
 
 # These fields are required before automation may present an invoice as
@@ -238,6 +238,8 @@ Rules:
 - When a name matches one of the known companies or suppliers listed below
   (including its aliases), return that known name exactly as listed. Otherwise
   return the name as printed.
+- If the company name contains "SWAN" in any capitalisation (for example SWAN
+  MILL PAPER CO), the company is SWAN: return "SWAN".
 - invoice_value is the total payable including tax. net_amount and tax_amount
   are the amounts before and for tax when the document shows them.
 - invoice_date is the invoice (tax point) date as YYYY-MM-DD. Read ambiguous
