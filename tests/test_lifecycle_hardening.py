@@ -521,3 +521,62 @@ def test_a_failed_move_after_upload_keeps_the_sharepoint_item(tmp_path: Path) ->
     lifecycle._move_pdf_in_sharepoint(store.get(invoice_id), "Paid", "invoice.pdf")
     assert requests.count("PUT") == 1
     assert store.get(invoice_id).sharepoint_web_url == "https://sp/paid"
+
+
+# 8. Half-hourly approval digest ---------------------------------------------
+
+
+def _waiting_for_approval(
+    store: InvoiceStore, tmp_path: Path, name: str, approver: str, **fields: object
+) -> int:
+    record = store.add_from_outlook(
+        message={"id": f"message-{name}"},
+        attachment={"id": f"attachment-{name}", "name": f"{name}.pdf"},
+        stored_path=tmp_path / "invoice.pdf",
+    )
+    store.update_fields(
+        record.id,
+        status="Awaiting Approval 1",
+        approver1_email=approver,
+        approval_requested_at=datetime.now(timezone.utc).isoformat(),
+        **fields,
+    )
+    return record.id
+
+
+def test_approvers_get_one_digest_every_half_hour_only_when_invoices_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lifecycle, store, _ = _lifecycle(tmp_path)
+    sent: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(
+        "app.lifecycle.notifications.send_email_notification",
+        lambda *, recipient, subject, body: sent.append((recipient, subject, body))
+        or True,
+    )
+    now = datetime(2026, 12, 2, 10, 5, tzinfo=timezone.utc)
+
+    lifecycle.send_approval_digests(now=now)
+    assert sent == []  # nothing waiting, no email
+
+    _waiting_for_approval(
+        store, tmp_path, "a", "approver@example.test",
+        irj_number="000101", supplier="Acme Ltd", invoice_value=120.5, currency="GBP",
+    )
+    _waiting_for_approval(store, tmp_path, "b", "approver@example.test", irj_number="000102")
+    _waiting_for_approval(
+        store, tmp_path, "c", "approver@example.test", irj_number="000103", hold_level=1
+    )
+
+    lifecycle.send_approval_digests(now=now)
+    lifecycle.send_approval_digests(now=now + timedelta(minutes=20))  # same half hour
+    assert len(sent) == 1
+    recipient, subject, body = sent[0]
+    assert recipient == "approver@example.test"
+    assert subject == "2 invoices are waiting for your approval"
+    assert "Invoice 000101 (Acme Ltd), GBP 120.50" in body
+    assert "000102" in body
+    assert "000103" not in body  # on hold, shown under On Hold / Query instead
+
+    lifecycle.send_approval_digests(now=now + timedelta(minutes=30))
+    assert len(sent) == 2

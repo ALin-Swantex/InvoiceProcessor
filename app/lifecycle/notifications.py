@@ -115,6 +115,73 @@ class NotificationStage(LifecycleBase):
                 invoice_id=invoice.id,
             )
 
+    def send_approval_digests(self, *, now: datetime | None = None) -> int:
+        """Every half hour, email each approver one list of the invoices
+        waiting in their approval queue; send nothing when the queue is empty.
+
+        The stage is claimed on the approver's oldest waiting invoice, so two
+        workers or repeated scans in the same half hour send it only once."""
+        current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        slot = current.replace(
+            minute=current.minute - current.minute % 30, second=0, microsecond=0
+        )
+        queues: dict[tuple[int, str], list[InvoiceRecord]] = {}
+        for invoice in self.invoice_store.list_all_with_status(
+            [Status.AWAITING_APPROVAL_1, Status.AWAITING_APPROVAL_2]
+        ):
+            level = 1 if invoice.status.endswith("1") else 2
+            recipient = getattr(invoice, f"approver{level}_email")
+            if recipient and invoice.hold_level != level:
+                queues.setdefault((level, str(recipient)), []).append(invoice)
+        sent = 0
+        for (level, recipient), invoices in queues.items():
+            invoices.sort(key=lambda invoice: invoice.id)
+            anchor = invoices[0].id
+            stage = f"approval_digest_{level}_{slot.strftime('%Y-%m-%dT%H:%M')}"
+            if not self.activity_feed.claim_email_stage(anchor, stage):
+                continue
+            count = len(invoices)
+            lines = "\n".join(
+                f"- Invoice {invoice.irj_number or invoice.original_filename} "
+                f"({invoice.supplier or 'supplier unknown'})"
+                + (
+                    f", {invoice.currency + ' ' if invoice.currency else ''}"
+                    f"{invoice.invoice_value:,.2f}"
+                    if invoice.invoice_value is not None
+                    else ""
+                )
+                for invoice in invoices
+            )
+            try:
+                did_send = send_email_notification(
+                    recipient=recipient,
+                    subject=(
+                        f"{count} invoice{'s are' if count != 1 else ' is'} "
+                        "waiting for your approval"
+                    ),
+                    body=(
+                        f"The following invoice{'s are' if count != 1 else ' is'} "
+                        f"waiting for your approval:\n\n{lines}\n\n"
+                        f"View all pending invoices here:\n"
+                        f"{self._app_url(f'approver{level}')}"
+                    ),
+                )
+            except Exception as error:
+                self.activity_feed.release_email_stage(anchor, stage)
+                self.activity_feed.add_event(
+                    event_type="email_notification_failed",
+                    target_role=ROLE_APPROVER_1 if level == 1 else ROLE_APPROVER_2,
+                    message=f"Approval digest email failed: {error}",
+                    invoice_id=anchor,
+                )
+                continue
+            if not did_send:
+                self.activity_feed.release_email_stage(anchor, stage)
+                continue
+            self.activity_feed.mark_email_stage_sent(anchor, stage)
+            sent += 1
+        return sent
+
     def process_scheduled_notifications(self, *, now: datetime | None = None) -> int:
         """Send due recurring approval reminders and retry rejection notices."""
         current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -201,4 +268,4 @@ class NotificationStage(LifecycleBase):
                 invoice_id=invoice.id,
             )
             sent += 1
-        return sent
+        return sent + self.send_approval_digests(now=current)

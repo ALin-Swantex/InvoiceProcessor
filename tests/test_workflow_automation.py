@@ -52,6 +52,8 @@ def test_approval_reminders_repeat_after_seven_days_and_holds_after_thirty(
         approver1_email="approver@example.test",
         approval_requested_at="2026-01-01T00:00:00+00:00",
     )
+    # Only the reminders here; the half-hourly digest has its own test.
+    lifecycle.send_approval_digests = lambda **_: 0  # type: ignore[method-assign]
 
     assert lifecycle.process_scheduled_notifications(
         now=datetime(2026, 1, 8, tzinfo=timezone.utc)
