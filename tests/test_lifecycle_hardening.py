@@ -580,3 +580,26 @@ def test_approvers_get_one_digest_every_half_hour_only_when_invoices_wait(
 
     lifecycle.send_approval_digests(now=now + timedelta(minutes=30))
     assert len(sent) == 2
+
+
+def test_approval_digests_go_out_only_in_working_hours(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lifecycle, store, _ = _lifecycle(tmp_path)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        "app.lifecycle.notifications.send_email_notification",
+        lambda *, recipient, subject, body: sent.append(subject) or True,
+    )
+    _waiting_for_approval(store, tmp_path, "a", "approver@example.test")
+
+    # December: UK time is UTC. 06:30 and 19:00 are outside 07:00-19:00.
+    lifecycle.send_approval_digests(now=datetime(2026, 12, 2, 6, 30, tzinfo=timezone.utc))
+    lifecycle.send_approval_digests(now=datetime(2026, 12, 2, 19, 0, tzinfo=timezone.utc))
+    assert sent == []
+    lifecycle.send_approval_digests(now=datetime(2026, 12, 2, 7, 0, tzinfo=timezone.utc))
+    lifecycle.send_approval_digests(now=datetime(2026, 12, 2, 18, 30, tzinfo=timezone.utc))
+    assert len(sent) == 2
+    # Summer: 06:30 UTC is 07:30 UK time, so it is sent.
+    lifecycle.send_approval_digests(now=datetime(2026, 7, 1, 6, 30, tzinfo=timezone.utc))
+    assert len(sent) == 3

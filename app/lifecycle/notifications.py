@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import os
+from zoneinfo import ZoneInfo
 
 from app.activity_feed import ROLE_APPROVER_1, ROLE_APPROVER_2
 from app.email_notifications import send_email_notification
@@ -19,6 +20,10 @@ def _sentence(text: str) -> str:
         return text
     text = text[0].upper() + text[1:]
     return text if text[-1] in ".!?" else f"{text}."
+
+
+# Approval digests go out only in working hours (UK time): 07:00 up to 19:00.
+DIGEST_HOURS = range(7, 19)
 
 
 class NotificationStage(LifecycleBase):
@@ -117,11 +122,14 @@ class NotificationStage(LifecycleBase):
 
     def send_approval_digests(self, *, now: datetime | None = None) -> int:
         """Every half hour, email each approver one list of the invoices
-        waiting in their approval queue; send nothing when the queue is empty.
+        waiting in their approval queue, during working hours (07:00-19:00
+        UK time); send nothing when the queue is empty.
 
         The stage is claimed on the approver's oldest waiting invoice, so two
         workers or repeated scans in the same half hour send it only once."""
         current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        if current.astimezone(ZoneInfo("Europe/London")).hour not in DIGEST_HOURS:
+            return 0
         slot = current.replace(
             minute=current.minute - current.minute % 30, second=0, microsecond=0
         )
