@@ -457,6 +457,75 @@ def test_first_mailbox_poll_catches_up_on_days_the_worker_was_down() -> None:
     assert later and all(since is None for since in later)  # then the usual window
 
 
+def test_first_mailbox_poll_reaches_back_to_the_last_poll_before_a_stop() -> None:
+    worker = FakeLoopWorker([0.0])
+    settings = WorkerLoopSettings(
+        poll_seconds=0, local_polling_enabled=True, local_polling_catch_up_days=0
+    )
+    last_poll = datetime.now(timezone.utc) - timedelta(days=10)
+    recorded: list[datetime] = []
+
+    async def scenario() -> None:
+        stop = asyncio.Event()
+        original = worker.process_next
+        count = 0
+
+        async def counting_process_next() -> bool:
+            nonlocal count
+            count += 1
+            if count >= 130:
+                stop.set()
+            return await original()
+
+        worker.process_next = counting_process_next  # type: ignore[method-assign]
+        await run_worker_loop(
+            worker,
+            settings,
+            stop_event=stop,
+            clock=lambda: worker.clock[0],
+            last_mailbox_poll=last_poll,
+            record_mailbox_poll=recorded.append,
+        )
+
+    started = datetime.now(timezone.utc)
+    asyncio.run(scenario())
+
+    # The downtime (10 days) is longer than the catch-up days, so it wins,
+    # with a margin for clock differences.
+    assert worker.polled_since[0] == last_poll - timedelta(hours=1)
+    # Successful polls are recorded about once a minute, not every tick.
+    assert 2 <= len(recorded) <= 3
+    assert all(when >= started for when in recorded)
+
+
+def test_short_downtime_still_catches_up_the_configured_days() -> None:
+    worker = FakeLoopWorker([0.0])
+    settings = WorkerLoopSettings(
+        poll_seconds=0, local_polling_enabled=True, local_polling_catch_up_days=3
+    )
+
+    async def scenario() -> None:
+        stop = asyncio.Event()
+        stop_after_first = worker.enqueue_from_mailbox
+
+        async def poll_once(limit: int, *, received_since=None) -> int:
+            stop.set()
+            return await stop_after_first(limit, received_since=received_since)
+
+        worker.enqueue_from_mailbox = poll_once  # type: ignore[method-assign]
+        await run_worker_loop(
+            worker,
+            settings,
+            stop_event=stop,
+            clock=lambda: worker.clock[0],
+            last_mailbox_poll=datetime.now(timezone.utc) - timedelta(minutes=5),
+        )
+
+    asyncio.run(scenario())
+
+    assert datetime.now(timezone.utc) - worker.polled_since[0] >= timedelta(days=3)
+
+
 def test_stuck_extraction_sweep_runs_on_its_own_interval() -> None:
     worker = FakeLoopWorker([0.0])
     settings = WorkerLoopSettings(poll_seconds=0, stuck_extraction_check_seconds=10)

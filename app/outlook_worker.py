@@ -487,6 +487,13 @@ def build_worker_from_environment(
     )
 
 
+# Saved mailbox poll times are rewound by this much on a restart, and saved
+# at most this often.
+MAILBOX_CATCH_UP_MARGIN = timedelta(hours=1)
+MAILBOX_POLL_RECORD_SECONDS = 60.0
+MAILBOX_POLLED_AT_KEY = "outlook_mailbox_polled_at"
+
+
 @dataclass(frozen=True)
 class WorkerLoopSettings:
     poll_seconds: float = 2.0
@@ -546,11 +553,17 @@ async def run_worker_loop(
     stop_event: asyncio.Event,
     report_heartbeat: Callable[..., None] | None = None,
     clock: Callable[[], float] = time.monotonic,
+    last_mailbox_poll: datetime | None = None,
+    record_mailbox_poll: Callable[[datetime], None] | None = None,
 ) -> None:
     """Run the worker until ``stop_event`` is set.
 
     The current queue item always finishes (or fails) normally; no new item is
     claimed once a stop has been requested.
+
+    The first mailbox poll reaches back to ``last_mailbox_poll`` (the last
+    successful poll before the worker stopped) or the catch-up days, whichever
+    is earlier. ``record_mailbox_poll`` saves successful polls for next time.
     """
 
     def heartbeat(**values: object) -> None:
@@ -563,6 +576,7 @@ async def run_worker_loop(
     last_stale_check: float | None = None
     last_stuck_extraction_check: float | None = None
     caught_up = False
+    last_poll_recorded: float | None = None
     while not stop_event.is_set():
         processed = False
         try:
@@ -581,19 +595,32 @@ async def run_worker_loop(
                     )
             processed = await worker.process_next()
             if not processed and settings.local_polling_enabled and not stop_event.is_set():
-                received_since = (
-                    None
-                    if caught_up
-                    else OutlookInvoiceWorker._local_polling_start(
+                received_since = None
+                if not caught_up:
+                    received_since = OutlookInvoiceWorker._local_polling_start(
                         settings.local_polling_catch_up_days
                     )
-                )
+                    if last_mailbox_poll is not None:
+                        received_since = min(
+                            received_since,
+                            last_mailbox_poll - MAILBOX_CATCH_UP_MARGIN,
+                        )
+                    logger.info(
+                        "Catching up on unread mailbox emails received since %s.",
+                        received_since.isoformat(),
+                    )
+                polled_at = datetime.now(timezone.utc)
                 processed = (
                     await worker.enqueue_from_mailbox(
                         settings.local_polling_limit, received_since=received_since
                     )
                 ) > 0
                 caught_up = True
+                if record_mailbox_poll is not None and _due(
+                    last_poll_recorded, MAILBOX_POLL_RECORD_SECONDS, clock()
+                ):
+                    last_poll_recorded = clock()
+                    record_mailbox_poll(polled_at)
             if (
                 not stop_event.is_set()
                 and settings.stuck_extraction_seconds > 0
@@ -671,6 +698,7 @@ def install_signal_handlers(
 
 
 async def run_forever() -> None:
+    from app.postgres_config import PostgresProcessConfigurationStore
     from app.postgres_monitoring import PostgresWorkerMonitor
 
     settings = WorkerLoopSettings.from_environment()
@@ -691,6 +719,16 @@ async def run_forever() -> None:
             # Monitoring must never prevent the worker from processing invoices.
             logger.warning("Outlook worker heartbeat failed: %s", error)
 
+    configuration = PostgresProcessConfigurationStore()
+    saved_poll = configuration.get(MAILBOX_POLLED_AT_KEY)
+    last_mailbox_poll = _as_utc(saved_poll) if saved_poll else None
+
+    def record_mailbox_poll(polled_at: datetime) -> None:
+        try:
+            configuration.set(MAILBOX_POLLED_AT_KEY, polled_at.isoformat())
+        except Exception as error:
+            logger.warning("Could not save the mailbox poll time: %s", error)
+
     stop_event = asyncio.Event()
     install_signal_handlers(stop_event, asyncio.current_task())
     report_heartbeat(status="starting")
@@ -707,6 +745,8 @@ async def run_forever() -> None:
         settings,
         stop_event=stop_event,
         report_heartbeat=report_heartbeat,
+        last_mailbox_poll=last_mailbox_poll,
+        record_mailbox_poll=record_mailbox_poll,
     )
 
 
