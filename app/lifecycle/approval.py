@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import os
 
 from app.activity_feed import ROLE_APPROVER_1, ROLE_APPROVER_2
-from app.company_folders import REJECTED_INVOICES_FOLDER
+from app.company_folders import ON_HOLD_QUERIES_FOLDER, REJECTED_INVOICES_FOLDER
 from app.invoices import InvoiceRecord
 from app.statuses import Status, awaiting_approval, processing_approval
 from app.lifecycle.common import InvoiceLifecycleError, _append_history_entry
@@ -48,12 +48,13 @@ class ApprovalStage(LifecycleBase):
             refusal=f"Invoice {invoice_id} is not {expected_status}",
         ) as commit_decision:
             if decision == "on_hold":
-                # A query keeps the approval stage but files the PDF in On hold
-                # until it is resolved (resume_approval files it back).
+                # A query keeps the approval stage but files the PDF in the
+                # central On Hold - Queries folder until it is resolved
+                # (resume_approval files it back).
                 if invoice.hold_level is None:  # not already on hold
                     self._move_pdf_in_sharepoint(
                         invoice,
-                        self._company_folders(invoice).nominal_on_hold,
+                        ON_HOLD_QUERIES_FOLDER,
                         self._filed_filename(invoice),
                     )
                 history = _append_history_entry(

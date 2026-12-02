@@ -16,7 +16,11 @@ from app.ai_extraction import (
 )
 from app.approval_matrix import ALL_COMPANIES, ApprovalMatrixStore
 from app.companies import CompanyStore
-from app.company_folders import FLAGGED_INVOICES_FOLDER, CompanyFolderStructure
+from app.company_folders import (
+    FLAGGED_INVOICES_FOLDER,
+    ON_HOLD_QUERIES_FOLDER,
+    CompanyFolderStructure,
+)
 from app.document_classification import (
     DocumentClassification,
     classify_pdf_document,
@@ -227,6 +231,8 @@ class LifecycleBase:
             if self.sharepoint_client is None:
                 return None
             return self.sharepoint_client.settings.incoming_folder
+        if status == Status.PO_QUERY:
+            return ON_HOLD_QUERIES_FOLDER
         structure = self._company_folders(invoice)
         if status == Status.AWAITING_SAGE_REGISTRATION:
             return (

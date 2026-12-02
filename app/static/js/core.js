@@ -29,8 +29,8 @@ const SECTION_STATUSES = {
 const ROLE_TABS = {
   "admin": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "approver1", "approver2", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "reconciliation", "complete", "rejected", "customs-documents", "admin"],
   "purchase_ledger": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "reconciliation", "complete", "rejected", "customs-documents"],
-  "approver1": ["search", "statements", "approver1"],
-  "approver2": ["search", "statements", "approver2"],
+  "approver1": ["search", "statements", "approver1", "on-hold"],
+  "approver2": ["search", "statements", "approver2", "on-hold"],
   "purchasing": ["search", "statements", "po-matching"],
 };
 

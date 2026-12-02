@@ -289,6 +289,8 @@ function onHoldActions(invoice) {
   if (invoice.status === "Payment Routing Issue / On Hold") {
     return `<button data-action="retry-payment-route" data-id="${invoice.id}">Retry routing</button>`;
   }
+  // Purchase Ledger resolves queries; approvers see their own queries here.
+  if (!["admin", "purchase_ledger"].includes(currentUser?.role)) return "";
   return `<button data-action="resume" data-id="${invoice.id}">${invoice.status === "Workflow Issue / On Hold" ? "Resolve issue" : "Resume approval"}</button>`;
 }
 
@@ -308,9 +310,7 @@ function approvalActions(level) {
   return invoice => `
     ${pdfLinkButton(invoice)}
     <button data-action="approve" data-level="${level}" data-id="${invoice.id}">Approve</button>
-    ${invoice.hold_level === level ? "" : `
-      <button data-action="hold" data-level="${level}" data-id="${invoice.id}" class="secondary">Record query</button>
-    `}
+    <button data-action="hold" data-level="${level}" data-id="${invoice.id}" class="secondary">Record query</button>
     <button data-action="reject" data-level="${level}" data-id="${invoice.id}" class="danger">Reject</button>
   `;
 }
@@ -371,11 +371,14 @@ const SECTIONS = [
   },
   {
     tab: "approver1",
+    // A queried invoice waits in On Hold / Query until the query is resolved.
+    filter: invoice => invoice.hold_level !== 1,
     actions: approvalActions(1),
     empty: ["No approvals waiting", "Invoices routed to you as first approver will appear here."],
   },
   {
     tab: "approver2",
+    filter: invoice => invoice.hold_level !== 2,
     actions: approvalActions(2),
     empty: ["No approvals waiting", "Invoices that need a second approval will appear here."],
   },

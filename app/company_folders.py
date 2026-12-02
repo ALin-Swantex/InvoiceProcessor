@@ -11,6 +11,9 @@ REJECTED_INVOICES_FOLDER = "Invoices/Rejected Invoices"
 NOT_INVOICES_FOLDER = "Invoices/Not Invoices"
 # One central folder for every company's customs declarations.
 CUSTOMS_DECLARATIONS_FOLDER = "Customs Declarations"
+# One central folder for every open approval or PO query, matching the
+# On Hold / Query section of the app.
+ON_HOLD_QUERIES_FOLDER = "On Hold - Queries"
 STATEMENTS_ROOT = "Statements"
 
 

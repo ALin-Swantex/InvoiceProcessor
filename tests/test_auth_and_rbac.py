@@ -724,10 +724,8 @@ def test_full_nominal_approval_hold_resume_and_pay_flow(tmp_path: Path) -> None:
     assert "Jordan Blake (Approver 1) recorded approval query" in hold.json()["hold_reason"]
     assert "BST]" in hold.json()["hold_reason"] or "GMT]" in hold.json()["hold_reason"]
     assert "Querying unit price with supplier." in hold.json()["hold_reason"]
-    # The PDF waits in the On hold folder while the query is open.
-    assert [move[1] for move in sharepoint_moves] == [
-        "Invoices/Acme Trading Ltd/Nominal Invoices/On hold"
-    ]
+    # The PDF waits in the central On Hold - Queries folder while the query is open.
+    assert [move[1] for move in sharepoint_moves] == ["On Hold - Queries"]
 
     # A second query on an invoice already on hold leaves the PDF there.
     again = client.post(
@@ -1314,11 +1312,9 @@ def test_po_query_resolution_requires_sage_registration_before_approval(
     assert "BST]" in query.json()["po_query_notes"] or "GMT]" in query.json()["po_query_notes"]
     assert "Goods receipt is missing." in query.json()["po_query_notes"]
     assert query.json()["po_query_category"] == "missing goods receipt"
-    assert [move[1] for move in sharepoint_moves] == [
-        "Invoices/Acme Trading Ltd/PO Invoices/On hold"
-    ]
+    assert [move[1] for move in sharepoint_moves] == ["On Hold - Queries"]
 
-    # A second query leaves the PDF in the On hold folder.
+    # A second query leaves the PDF in the On Hold - Queries folder.
     again = client.post(
         f"/api/invoices/{invoice_id}/po-match",
         json={"matched": False, "notes": "Still no goods receipt."},
