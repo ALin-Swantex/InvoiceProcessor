@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from app.invoices import InvoiceRecord
 from app.statuses import Status
-from app.lifecycle.common import InvoiceLifecycleError
+from app.lifecycle.common import InvoiceLifecycleError, _append_history_entry
 from app.lifecycle.base import LifecycleBase
 
 
@@ -46,7 +46,17 @@ class PaymentStage(LifecycleBase):
             foreign_allocation_date=None,
             foreign_allocation_reference=None,
             foreign_allocated_by=None,
-            hold_reason=None,
+            # hold_reason is the invoice's query and hold history: keep it,
+            # and note how a payment routing hold was resolved.
+            hold_reason=(
+                _append_history_entry(
+                    invoice.hold_reason,
+                    f"{recorded_by} routed the payment to {payment_method}",
+                    "Payment routing issue resolved.",
+                )
+                if invoice.status == Status.PAYMENT_ROUTING_ISSUE
+                else invoice.hold_reason
+            ),
         )
         self._log_purchase_ledger(
             event_type="payment_route_selected",
@@ -136,7 +146,15 @@ class PaymentStage(LifecycleBase):
             Status.PAYMENT_ROUTING_ISSUE,
             move_pdf=False,
             payment_method=None,
-            hold_reason=reason,
+            # Added to the query and hold history (a retry with the same
+            # reason adds nothing), never written over it.
+            hold_reason=(
+                invoice.hold_reason
+                if (invoice.hold_reason or "").rstrip().endswith(reason)
+                else _append_history_entry(
+                    invoice.hold_reason, "Payment routing on hold", reason
+                )
+            ),
             payment_route_decided_at=None,
             payment_route_decided_by=None,
         )

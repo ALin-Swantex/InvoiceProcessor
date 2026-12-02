@@ -150,12 +150,17 @@ class ReviewStage(LifecycleBase):
                 "be resolved as a manually flagged invoice."
             )
         return_status = invoice.review_return_status
+        flag = invoice.review_reason or "No reason recorded."
         if accepted:
             record = self._transition(
                 invoice,
                 return_status,
                 review_reason=None,
                 review_return_status=None,
+                # The flag is resolved; keep it in the query history.
+                hold_reason=_append_history_entry(
+                    invoice.hold_reason, f"{recorded_by} accepted flagged review", flag
+                ),
             )
             self._log_purchase_ledger(
                 event_type="review_accepted",
@@ -177,6 +182,9 @@ class ReviewStage(LifecycleBase):
             rejection_reason=reason.strip(),
             review_reason=None,
             review_return_status=None,
+            hold_reason=_append_history_entry(
+                invoice.hold_reason, f"{recorded_by} rejected flagged review", flag
+            ),
         )
         self._log_purchase_ledger(
             event_type="rejected",
@@ -207,6 +215,11 @@ class ReviewStage(LifecycleBase):
             rejection_reason=reason.strip(),
             review_reason=None,
             review_return_status=None,
+            hold_reason=_append_history_entry(
+                invoice.hold_reason,
+                f"{recorded_by} rejected flagged invoice",
+                invoice.review_reason or "No reason recorded.",
+            ),
         )
         self._log_purchase_ledger(
             event_type="rejected",

@@ -556,10 +556,15 @@ function analysisField(label, value, confidence = null) {
   return `<dt>${escapeHtml(label)}</dt><dd>${analysisValue(value)}${confidenceBadge}</dd>`;
 }
 
-function invoiceHistoryHtml(invoice) {
+// Every note and query recorded on an invoice, oldest kind first. The
+// queue Description column and the details panel both show this list, so
+// a note reads the same wherever the invoice is.
+function invoiceNoteEntries(invoice) {
   const entries = [];
-  if (invoice.review_reason) {
-    entries.push(["Flagged / review", invoice.review_reason]);
+  const flag = invoice.review_reason ||
+    (invoice.status === "Needs Review" ? invoice.ai_review_warnings || "Requires review" : "");
+  if (flag) {
+    entries.push(["Flagged", flag]);
   }
   if (invoice.po_query_notes) {
     const context = [
@@ -572,7 +577,7 @@ function invoiceHistoryHtml(invoice) {
     ]);
   }
   if (invoice.hold_reason) {
-    entries.push(["Approval query / on hold", invoice.hold_reason]);
+    entries.push(["Queries and holds", invoice.hold_reason]);
   }
   if (
     invoice.approver1_comments &&
@@ -601,6 +606,11 @@ function invoiceHistoryHtml(invoice) {
   if (invoice.cancellation_reason) {
     entries.push(["Cancellation reason", invoice.cancellation_reason]);
   }
+  return entries;
+}
+
+function invoiceHistoryHtml(invoice) {
+  const entries = invoiceNoteEntries(invoice);
   if (!entries.length) {
     return '<div class="mini-description">No queries or notes recorded.</div>';
   }

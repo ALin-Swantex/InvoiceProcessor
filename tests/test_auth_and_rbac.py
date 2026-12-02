@@ -436,6 +436,9 @@ def test_flagged_invoice_can_be_accepted_back_to_its_workflow_stage(
     assert accepted.json()["status"] == "Awaiting AI Extraction"
     assert accepted.json()["review_reason"] is None
     assert accepted.json()["review_return_status"] is None
+    # The flag and its outcome stay in the invoice's query history.
+    assert "Supplier identity needs checking." in accepted.json()["hold_reason"]
+    assert "accepted flagged review" in accepted.json()["hold_reason"]
 
 
 def test_flagged_invoice_can_be_rejected_directly(tmp_path: Path) -> None:
@@ -461,6 +464,7 @@ def test_flagged_invoice_can_be_rejected_directly(tmp_path: Path) -> None:
     assert rejected.json()["status"] == "Rejected"
     assert rejected.json()["rejection_reason"] == "Not a valid supplier invoice."
     assert rejected.json()["review_reason"] is None
+    assert "Invoice details require review." in rejected.json()["hold_reason"]
 
 
 def test_purchase_ledger_can_delete_invoice_before_approval(
@@ -526,6 +530,7 @@ def test_flagged_invoice_can_be_rejected_during_review(tmp_path: Path) -> None:
     assert rejected.json()["rejection_reason"] == (
         "Supplier confirmed it was issued in error."
     )
+    assert "Invoice appears invalid." in rejected.json()["hold_reason"]
 
 
 def test_duplicate_review_cannot_use_generic_acceptance(tmp_path: Path) -> None:
@@ -761,6 +766,29 @@ def test_full_nominal_approval_hold_resume_and_pay_flow(tmp_path: Path) -> None:
     )
     assert approve1.status_code == 200
     assert approve1.json()["status"] == "Awaiting Approval 2"
+    # The query and its resolution stay with the invoice after it moves on.
+    assert "Querying unit price with supplier." in approve1.json()["hold_reason"]
+    assert "Supplier confirmed the price is correct." in approve1.json()["hold_reason"]
+    assert "Looks correct." in approve1.json()["approver1_comments"]
+
+    # Approver 2 also records a query, which Purchase Ledger resolves.
+    login(client, "sam.ellis", "ChangeMe-App2!")
+    hold2 = client.post(
+        f"/api/invoices/{invoice_id}/approve",
+        json={"level": 2, "decision": "on_hold", "comments": "Which cost centre?"},
+    )
+    assert hold2.status_code == 200, hold2.text
+    assert hold2.json()["hold_level"] == 2
+    assert "Querying unit price with supplier." in hold2.json()["hold_reason"]
+    assert "Which cost centre?" in hold2.json()["hold_reason"]
+    assert "Looks correct." in hold2.json()["approver1_comments"]
+    login(client, "purchase.ledger", "ChangeMe-PL1!")
+    resumed2 = client.post(
+        f"/api/invoices/{invoice_id}/resume-approval",
+        json={"resolution_notes": "Cost centre 400."},
+    )
+    assert resumed2.json()["status"] == "Awaiting Approval 2"
+    assert sharepoint_moves[-1][1] == "Invoices/Acme Trading Ltd/Nominal Invoices/Approver 2"
 
     # Approver 2 approves -> fully approved.
     login(client, "sam.ellis", "ChangeMe-App2!")
@@ -770,6 +798,10 @@ def test_full_nominal_approval_hold_resume_and_pay_flow(tmp_path: Path) -> None:
     )
     assert approve2.status_code == 200
     assert approve2.json()["status"] == "Payment Routing Issue / On Hold"
+    # The routing issue is added to the history, not written over it.
+    assert "Querying unit price with supplier." in approve2.json()["hold_reason"]
+    assert "Cost centre 400." in approve2.json()["hold_reason"]
+    assert "payment" in approve2.json()["hold_reason"].lower()
 
     # Purchase Ledger selects BACS, then records payment.
     login(client, "purchase.ledger", "ChangeMe-PL1!")
@@ -785,6 +817,8 @@ def test_full_nominal_approval_hold_resume_and_pay_flow(tmp_path: Path) -> None:
     )
     assert routed.status_code == 200
     assert routed.json()["status"] == "Approved for Payment - BACS"
+    assert "Querying unit price with supplier." in routed.json()["hold_reason"]
+    assert "Purchase Ledger routed the payment to BACS" in routed.json()["hold_reason"]
     paid = client.post(
         f"/api/invoices/{invoice_id}/pay",
         json={
@@ -812,6 +846,16 @@ def test_full_nominal_approval_hold_resume_and_pay_flow(tmp_path: Path) -> None:
     )
     assert reconciled.status_code == 200
     assert reconciled.json()["status"] == "Reconciled / Complete"
+    # Every note recorded on the way is still there at the end.
+    for note in (
+        "Querying unit price with supplier.",
+        "Supplier confirmed the price is correct.",
+        "Which cost centre?",
+        "Cost centre 400.",
+    ):
+        assert note in reconciled.json()["hold_reason"]
+    assert "Looks correct." in reconciled.json()["approver1_comments"]
+    assert reconciled.json()["reconciliation_notes"] == "Matched to bank statement."
     # The date the payment appears on the bank statement (user-entered) is
     # distinct from the system-recorded timestamp of when the invoice was
     # marked reconciled.

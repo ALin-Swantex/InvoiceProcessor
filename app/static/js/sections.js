@@ -205,44 +205,7 @@ function renderSectionTable({ tab, containerId, columns, actions: actionsFn, emp
 }
 
 function invoiceDescription(invoice) {
-  const notes = [];
-  if (invoice.status === "Needs Review") {
-    notes.push(`Flagged: ${invoice.review_reason || invoice.ai_review_warnings || "Requires review"}`);
-  }
-  if (invoice.po_query_notes) {
-    const details = [invoice.po_query_category, invoice.po_query_contact]
-      .filter(Boolean)
-      .join(" · ");
-    notes.push(`PO query: ${invoice.po_query_notes}${details ? ` (${details})` : ""}`);
-  }
-  if (invoice.hold_reason) {
-    notes.push(`Approval query: ${invoice.hold_reason}`);
-  }
-  if (
-    invoice.approver1_comments &&
-    invoice.approver1_comments !== invoice.hold_reason
-  ) {
-    notes.push(
-      `${invoice.approver1_name || "Approval"}: ${invoice.approver1_comments}`
-    );
-  }
-  if (
-    invoice.approver2_comments &&
-    invoice.approver2_comments !== invoice.hold_reason
-  ) {
-    notes.push(
-      `${invoice.approver2_name || "Approval"}: ${invoice.approver2_comments}`
-    );
-  }
-  if (invoice.rejection_reason) {
-    notes.push(`Rejected: ${invoice.rejection_reason}`);
-  }
-  if (invoice.cancellation_reason) {
-    notes.push(`Cancelled: ${invoice.cancellation_reason}`);
-  }
-  if (invoice.reconciliation_notes) {
-    notes.push(`Reconciliation: ${invoice.reconciliation_notes}`);
-  }
+  const notes = invoiceNoteEntries(invoice).map(([label, text]) => `${label}: ${text}`);
   return notes.length ? notes.join("\n\n") : "—";
 }
 
