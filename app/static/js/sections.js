@@ -278,6 +278,20 @@ function sectionColumns(section, extra = []) {
   return [...base, ...extra];
 }
 
+// A PO query is resolved here as in PO Matching: matched once answered, or rejected.
+function onHoldActions(invoice) {
+  if (invoice.status === "PO Query / Matching Issue") {
+    return `
+      <button data-action="po-match" data-id="${invoice.id}">Mark matched</button>
+      <button data-action="po-reject" data-id="${invoice.id}" class="danger">Reject</button>
+    `;
+  }
+  if (invoice.status === "Payment Routing Issue / On Hold") {
+    return `<button data-action="retry-payment-route" data-id="${invoice.id}">Retry routing</button>`;
+  }
+  return `<button data-action="resume" data-id="${invoice.id}">${invoice.status === "Workflow Issue / On Hold" ? "Resolve issue" : "Resume approval"}</button>`;
+}
+
 function pdfLinkButton(invoice) {
   return `<a class="action-link" href="${invoicePdfUrl(invoice)}" ` +
     `target="_blank" rel="noopener">View PDF</a>`;
@@ -368,17 +382,13 @@ const SECTIONS = [
   {
     tab: "on-hold",
     // The approval statuses are listed too, but only held ones belong here.
-    filter: invoice => invoice.status.includes("On Hold") || Boolean(invoice.hold_level),
+    filter: invoice => invoice.status.includes("On Hold") ||
+      invoice.status === "PO Query / Matching Issue" || Boolean(invoice.hold_level),
     extraColumns: [
       { label: "Payment method", value: i => i.payment_method || "—" },
     ],
-    actions: invoice => `
-      ${pdfLinkButton(invoice)}
-      ${invoice.status === "Payment Routing Issue / On Hold"
-        ? `<button data-action="retry-payment-route" data-id="${invoice.id}">Retry routing</button>`
-        : `<button data-action="resume" data-id="${invoice.id}">${invoice.status === "Workflow Issue / On Hold" ? "Resolve issue" : "Resume approval"}</button>`}
-    `,
-    empty: ["Nothing on hold", "Approval queries and routing issues will appear here until they are resolved."],
+    actions: invoice => `${pdfLinkButton(invoice)} ${onHoldActions(invoice)}`,
+    empty: ["Nothing on hold", "PO and approval queries and routing issues will appear here until they are resolved."],
   },
   {
     tab: "approved",

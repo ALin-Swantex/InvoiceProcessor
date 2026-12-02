@@ -7,6 +7,7 @@ const SECTION_STATUSES = {
   "approver2": ["Awaiting Approval 2"],
   "on-hold": [
     "Approval Query / On Hold",
+    "PO Query / Matching Issue",
     "Awaiting Approval 1",
     "Awaiting Approval 2",
     "Payment Routing Issue / On Hold",
