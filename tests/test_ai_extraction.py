@@ -1087,8 +1087,8 @@ def test_both_models_failing_raises(tmp_path: Path) -> None:
         extractor.extract(write_pdf(tmp_path / "invoice.pdf"))
 
 
-def test_statements_and_credit_notes_are_not_escalated(tmp_path: Path) -> None:
-    for kind in ("statement", "credit_note"):
+def test_statements_credit_notes_and_customs_declarations_are_not_escalated(tmp_path: Path) -> None:
+    for kind in ("statement", "credit_note", "customs_declaration"):
         extractor, client = cascade(
             llm_data(document_type=kind, document_type_reason="because"), llm_data()
         )
@@ -1161,6 +1161,44 @@ def test_document_that_is_surely_not_an_invoice_is_set_aside(tmp_path: Path) -> 
     # PostgreSQL's invoices_document_type_check allows only these two.
     assert result.document_type in {"invoice", "statement"}
     assert calls == []
+
+
+def test_customs_declaration_is_filed_in_the_central_customs_folder(
+    tmp_path: Path,
+) -> None:
+    extractor, _ = extractor_for(
+        llm_data(
+            document_type="customs_declaration",
+            document_type_certainty="high",
+            document_type_reason="A UK customs import declaration (CDS entry).",
+        )
+    )
+    lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
+    calls = _with_auto_confirm(lifecycle, True)
+    moves: list[str] = []
+    lifecycle._move_pdf_in_sharepoint = (  # type: ignore[method-assign]
+        lambda invoice, folder, filename: moves.append(folder)
+    )
+
+    result = lifecycle.run_extraction(invoice_id)
+
+    assert result.status == "Customs Declaration"
+    assert moves == ["Customs Declarations"]
+    assert "customs import declaration" in str(result.review_reason)
+    assert result.document_type in {"invoice", "statement"}
+    assert calls == []
+
+
+def test_possible_customs_declaration_waits_for_review(tmp_path: Path) -> None:
+    extractor, _ = extractor_for(
+        llm_data(document_type="customs_declaration", document_type_certainty="low")
+    )
+    lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
+
+    result = lifecycle.run_extraction(invoice_id)
+
+    assert result.status == "Needs Review"
+    assert "customs declaration" in str(result.ai_review_warnings)
 
 
 def test_document_that_may_not_be_an_invoice_waits_for_review(tmp_path: Path) -> None:

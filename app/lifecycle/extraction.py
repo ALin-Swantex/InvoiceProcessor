@@ -14,7 +14,7 @@ from app.ai_extraction import (
     ExtractionServiceError,
     confidence_threshold,
 )
-from app.company_folders import NOT_INVOICES_FOLDER
+from app.company_folders import CUSTOMS_DECLARATIONS_FOLDER, NOT_INVOICES_FOLDER
 from app.document_classification import DocumentClassification
 from app.duplicates import duplicate_reference, find_possible_duplicate
 from app.invoices import InvoiceRecord
@@ -110,7 +110,7 @@ class ExtractionStage(LifecycleBase):
                 ),
             )
         if (
-            result.document_type == "other"
+            result.document_type in {"other", "customs_declaration"}
             and (result.document_classification_confidence or 0.0)
             >= confidence_threshold(self.configuration_getter)
         ):
@@ -389,27 +389,32 @@ class ExtractionStage(LifecycleBase):
     def _set_aside_non_invoice(
         self, invoice: InvoiceRecord, result: ExtractionResult
     ) -> InvoiceRecord:
-        """Keep a document the model is sure is not an invoice (a customs
-        declaration, a delivery note) out of the work queues. The status says
-        so; document_type stays "invoice" because PostgreSQL only allows
+        """Keep a document the model is sure is not an invoice out of the
+        work queues: a customs declaration goes to the central customs
+        folder, anything else (a delivery note, a report) to Not Invoices.
+        document_type stays "invoice" because PostgreSQL only allows
         "invoice" or "statement" there."""
-        reason = (
-            result.document_classification_reason or "The PDF is not an invoice."
+        customs = result.document_type == "customs_declaration"
+        reason = result.document_classification_reason or (
+            "The PDF is a customs declaration." if customs else "The PDF is not an invoice."
         )
         record = self._save_extraction_outcome(
             invoice,
-            folder=NOT_INVOICES_FOLDER,
+            folder=CUSTOMS_DECLARATIONS_FOLDER if customs else NOT_INVOICES_FOLDER,
             document_classification_confidence=result.document_classification_confidence,
             document_classification_reason=reason,
             ai_review_warnings=reason,
-            status=Status.NOT_AN_INVOICE,
+            status=Status.CUSTOMS_DECLARATION if customs else Status.NOT_AN_INVOICE,
             review_return_status=None,
-            review_reason=f"Not an invoice: {reason}",
+            review_reason=f"{'Customs declaration' if customs else 'Not an invoice'}: {reason}",
         )
         self._log_purchase_ledger(
-            event_type="not_an_invoice",
+            event_type="customs_declaration" if customs else "not_an_invoice",
             message=(
-                f"'{invoice.original_filename}' is not an invoice and was set "
+                f"'{invoice.original_filename}' is a customs declaration and was "
+                f"filed in {CUSTOMS_DECLARATIONS_FOLDER}: {reason}"
+                if customs
+                else f"'{invoice.original_filename}' is not an invoice and was set "
                 f"aside: {reason}"
             ),
             invoice_id=invoice.id,

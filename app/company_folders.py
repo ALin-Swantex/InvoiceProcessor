@@ -9,6 +9,8 @@ INCOMING_INVOICES_FOLDER = "Invoices/Incoming Invoices"
 FLAGGED_INVOICES_FOLDER = "Invoices/Flagged Invoices"
 REJECTED_INVOICES_FOLDER = "Invoices/Rejected Invoices"
 NOT_INVOICES_FOLDER = "Invoices/Not Invoices"
+# One central folder for every company's customs declarations.
+CUSTOMS_DECLARATIONS_FOLDER = "Customs Declarations"
 STATEMENTS_ROOT = "Statements"
 
 

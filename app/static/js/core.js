@@ -20,14 +20,15 @@ const SECTION_STATUSES = {
   "reconciliation": ["Paid / Awaiting Bank Reconciliation"],
   "complete": ["Reconciled / Complete", "Statement Filed"],
   "rejected": ["Rejected", "Cancelled - Duplicate", "Not an Invoice"],
+  "customs-documents": ["Customs Declaration"],
 };
 // Which nav tabs each signed-in role may view. "admin" is a
 // config panel, not an invoice-status tab, and is only ever
 // shown to the admin role. Every other tab maps 1:1 onto
 // MANUAL_VS_AUTOMATED.md's manual decision steps.
 const ROLE_TABS = {
-  "admin": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "approver1", "approver2", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "reconciliation", "complete", "rejected", "admin"],
-  "purchase_ledger": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "reconciliation", "complete", "rejected"],
+  "admin": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "approver1", "approver2", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "reconciliation", "complete", "rejected", "customs-documents", "admin"],
+  "purchase_ledger": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "reconciliation", "complete", "rejected", "customs-documents"],
   "approver1": ["search", "statements", "approver1"],
   "approver2": ["search", "statements", "approver2"],
   "purchasing": ["search", "statements", "po-matching"],

@@ -33,7 +33,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
 DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_ESCALATION_EFFORT = "high"
-PROMPT_VERSION = "llm-v15"
+PROMPT_VERSION = "llm-v16"
 MAX_OUTPUT_TOKENS = 16000
 
 # These fields are required before automation may present an invoice as
@@ -307,7 +307,9 @@ Rules:
   you are unsure.
 - document_type is "statement" for a supplier statement of account (a list of
   many invoices with balances), "credit_note" for a credit note, "invoice" for
-  an invoice, otherwise "other". Put a one-line reason in document_type_reason.
+  an invoice, "customs_declaration" for a customs declaration (a CDS or C88
+  import/export entry with an MRN, often sent by a freight agent), otherwise
+  "other". Put a one-line reason in document_type_reason.
 - notes lists only what makes a returned value doubtful or the document unsafe
   to pay without a person looking (handwriting, a missing page, several
   conflicting totals, a duplicate copy stamp, an unreadable field). Do not note
@@ -359,7 +361,7 @@ OUTPUT_SCHEMA: dict[str, Any] = {
     "properties": {
         "document_type": {
             "type": "string",
-            "enum": ["invoice", "credit_note", "statement", "other"],
+            "enum": ["invoice", "credit_note", "statement", "customs_declaration", "other"],
         },
         "document_type_certainty": {
             "type": "string",
@@ -814,9 +816,14 @@ class ClaudeInvoiceExtractor:
             )
 
         warnings: list[str] = []
-        if document_type in {"credit_note", "other"}:
+        looks_like = {
+            "credit_note": "a credit note",
+            "customs_declaration": "a customs declaration",
+            "other": "something other than an invoice",
+        }.get(document_type)
+        if looks_like:
             warnings.append(
-                f"The document looks like {'a credit note' if document_type == 'credit_note' else 'something other than an invoice'}"
+                f"The document looks like {looks_like}"
                 + (f": {reason}" if reason else ".")
             )
         for note in data.get("notes") or []:
@@ -926,10 +933,11 @@ def _needs_escalation(result: ExtractionResult) -> bool:
     The stronger model costs several times more, so it is asked only when a
     required field is missing or a deterministic check contradicts a value.
     A field the first model was only "medium" or "low" sure of goes to Needs
-    Review with its reading (the threshold still applies). A statement, a note
-    or a credit-note remark is not a difficulty either.
+    Review with its reading (the threshold still applies). A statement, a
+    customs declaration (neither has invoice fields), a note or a credit-note
+    remark is not a difficulty either.
     """
-    if result.document_type == "statement":
+    if result.document_type in {"statement", "customs_declaration"}:
         return False
     missing = any(getattr(result, name) in (None, "") for name in REQUIRED_FIELDS)
     return missing or bool(result.failed_checks)
