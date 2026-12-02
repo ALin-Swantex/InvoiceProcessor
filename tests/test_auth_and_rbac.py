@@ -724,7 +724,18 @@ def test_full_nominal_approval_hold_resume_and_pay_flow(tmp_path: Path) -> None:
     assert "Jordan Blake (Approver 1) recorded approval query" in hold.json()["hold_reason"]
     assert "BST]" in hold.json()["hold_reason"] or "GMT]" in hold.json()["hold_reason"]
     assert "Querying unit price with supplier." in hold.json()["hold_reason"]
-    assert sharepoint_moves == []
+    # The PDF waits in the On hold folder while the query is open.
+    assert [move[1] for move in sharepoint_moves] == [
+        "Invoices/Acme Trading Ltd/Nominal Invoices/On hold"
+    ]
+
+    # A second query on an invoice already on hold leaves the PDF there.
+    again = client.post(
+        f"/api/invoices/{invoice_id}/approve",
+        json={"level": 1, "decision": "on_hold", "comments": "Still waiting."},
+    )
+    assert again.status_code == 200, again.text
+    assert len(sharepoint_moves) == 1
 
     # A hold requires a comment.
     login(client, "jordan.blake", "ChangeMe-App1!")
@@ -740,7 +751,8 @@ def test_full_nominal_approval_hold_resume_and_pay_flow(tmp_path: Path) -> None:
     assert resumed.json()["hold_level"] is None
     assert "Querying unit price with supplier." in resumed.json()["hold_reason"]
     assert "Supplier confirmed the price is correct." in resumed.json()["hold_reason"]
-    assert sharepoint_moves == []
+    # Resolved: the PDF goes back to the approver's folder.
+    assert sharepoint_moves[-1][1] == "Invoices/Acme Trading Ltd/Nominal Invoices/Approver 1"
 
     # Approver 1 approves; since a second approver is configured this moves
     # to Awaiting Approval 2 rather than Approved.
@@ -1297,18 +1309,29 @@ def test_po_query_resolution_requires_sage_registration_before_approval(
             "purchasing_contact": "Purchasing Team",
         },
     )
-    assert query.json()["status"] == "Awaiting PO Matching"
+    assert query.json()["status"] == "PO Query / Matching Issue"
     assert "Purchase Ledger recorded PO query" in query.json()["po_query_notes"]
     assert "BST]" in query.json()["po_query_notes"] or "GMT]" in query.json()["po_query_notes"]
     assert "Goods receipt is missing." in query.json()["po_query_notes"]
     assert query.json()["po_query_category"] == "missing goods receipt"
-    assert sharepoint_moves == []
+    assert [move[1] for move in sharepoint_moves] == [
+        "Invoices/Acme Trading Ltd/PO Invoices/On hold"
+    ]
+
+    # A second query leaves the PDF in the On hold folder.
+    again = client.post(
+        f"/api/invoices/{invoice_id}/po-match",
+        json={"matched": False, "notes": "Still no goods receipt."},
+    )
+    assert again.json()["status"] == "PO Query / Matching Issue"
+    assert len(sharepoint_moves) == 1
 
     matched = client.post(
         f"/api/invoices/{invoice_id}/po-match",
         json={"matched": True, "notes": "Goods receipt recorded."},
     )
     assert matched.json()["status"] == "Awaiting Sage Registration"
+    assert sharepoint_moves[-1][1] == "Invoices/Acme Trading Ltd/PO Invoices/PO Match"
     assert "Goods receipt is missing." in matched.json()["po_query_notes"]
     assert "Goods receipt recorded." in matched.json()["po_query_notes"]
 

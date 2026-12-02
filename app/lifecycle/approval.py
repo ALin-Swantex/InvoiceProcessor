@@ -48,8 +48,14 @@ class ApprovalStage(LifecycleBase):
             refusal=f"Invoice {invoice_id} is not {expected_status}",
         ) as commit_decision:
             if decision == "on_hold":
-                # A query is metadata on the current approval stage, not a routing
-                # decision. Do not move the PDF or change its visible stage.
+                # A query keeps the approval stage but files the PDF in On hold
+                # until it is resolved (resume_approval files it back).
+                if invoice.hold_level is None:  # not already on hold
+                    self._move_pdf_in_sharepoint(
+                        invoice,
+                        self._company_folders(invoice).nominal_on_hold,
+                        self._filed_filename(invoice),
+                    )
                 history = _append_history_entry(
                     invoice.hold_reason,
                     f"{recorded_by} recorded approval query",
@@ -248,11 +254,10 @@ class ApprovalStage(LifecycleBase):
             raise InvoiceLifecycleError(
                 f"Invoice {invoice_id} is not on hold (status: {invoice.status})."
             )
-        # A current hold never moved the PDF; only a legacy hold status did.
+        # Back from the On hold folder to the approver's folder.
         record = self._transition(
             invoice,
             expected_status,
-            move_pdf=legacy_hold,
             hold_level=None,
             hold_reason=_append_history_entry(
                 invoice.hold_reason,

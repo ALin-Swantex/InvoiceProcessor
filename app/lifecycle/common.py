@@ -30,7 +30,7 @@ DUPLICATE_CHECK_ACTOR = "Automatic duplicate check"
 # statuses not listed here have no folder to move to.
 STATUS_FOLDERS = {
     Status.AWAITING_PO_MATCHING: "po_match",
-    Status.PO_QUERY: "po_match",
+    Status.PO_QUERY: "po_on_hold",
     Status.AWAITING_APPROVAL_1: "nominal_approver_1",
     Status.AWAITING_APPROVAL_2: "nominal_approver_2",
     Status.WORKFLOW_ISSUE: "nominal_on_hold",

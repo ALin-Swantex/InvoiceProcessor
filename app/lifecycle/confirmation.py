@@ -324,9 +324,8 @@ class ConfirmationStage(LifecycleBase):
             )
             return record
 
-        # Recording a query is not a workflow decision. Keep both the
-        # workflow stage and SharePoint location unchanged until the invoice
-        # is explicitly matched or rejected.
+        # A query puts the invoice and its PDF on hold (PO Invoices/On hold)
+        # until it is matched, which files it back in PO Match, or rejected.
         query_context = " · ".join(
             value
             for value in (
@@ -338,8 +337,10 @@ class ConfirmationStage(LifecycleBase):
         query_details = notes or "No additional details supplied."
         if query_context:
             query_details = f"{query_details}\n{query_context}"
-        record = self.invoice_store.update_fields(
-            invoice_id,
+        record = self._transition(
+            invoice,
+            Status.PO_QUERY,
+            move_pdf=invoice.status != Status.PO_QUERY,  # already on hold
             po_query_notes=_append_history_entry(
                 invoice.po_query_notes,
                 f"{recorded_by} recorded PO query",
