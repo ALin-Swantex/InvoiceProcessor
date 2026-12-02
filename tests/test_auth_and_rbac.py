@@ -1094,7 +1094,7 @@ def test_manual_irj_company_accepts_unique_six_digit_irj_at_sage(
     assert "already assigned" in duplicate.json()["detail"]
 
 
-def test_automatic_irj_company_rejects_edit_at_sage(tmp_path: Path) -> None:
+def test_automatic_irj_can_be_edited_at_sage(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     login(client, "purchase.ledger", "ChangeMe-PL1!")
     upload = client.post(
@@ -1119,8 +1119,8 @@ def test_automatic_irj_company_rejects_edit_at_sage(tmp_path: Path) -> None:
         json={"irj_number": "000250"},
     )
 
-    assert response.status_code == 422
-    assert assigned_irj in response.json()["detail"]
+    assert response.status_code == 200, response.text
+    assert response.json()["irj_number"] == "000250" != assigned_irj
 
 
 def test_admin_sets_company_irj_mode_and_latest_paper_number(

@@ -397,15 +397,6 @@ class ConfirmationStage(LifecycleBase):
                 f"IRJ number {normalized_irj} is already assigned to invoice "
                 f"{existing.id}."
             )
-        if (
-            not self._uses_manual_irj(str(invoice.company))
-            and invoice.irj_number
-            and normalized_irj != invoice.irj_number
-        ):
-            raise InvoiceLifecycleError(
-                f"IRJ {invoice.irj_number} was allocated automatically for "
-                f"{invoice.company} and cannot be changed."
-            )
 
         now = datetime.now(timezone.utc).isoformat()
         if not retrying_missing_route:

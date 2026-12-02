@@ -90,10 +90,14 @@ async function collectSageRegistration(invoice) {
   irjInput.value = invoice.irj_number || "";
   const irjSetting = irjConfigurations.get(invoice.company);
   const isManual = irjSetting ? irjSetting.mode === "manual" : false;
-  irjInput.readOnly = !isManual && Boolean(invoice.irj_number);
+  // Always editable, except on a retry after Sage registration, when the
+  // IRJ is already in Sage.
+  irjInput.readOnly = Boolean(invoice.sage_registered_at);
   irjInput.title = isManual
     ? "Enter the IRJ from the paper records."
-    : "This IRJ was allocated automatically.";
+    : invoice.irj_number
+      ? "Allocated automatically. Change it if needed."
+      : "Enter the IRJ.";
   errorEl.textContent = "";
 
   const result = modalForm(dialog, form, document.getElementById("sage-registration-cancel"), () => {

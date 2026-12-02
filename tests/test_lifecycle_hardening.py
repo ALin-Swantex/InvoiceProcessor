@@ -362,6 +362,26 @@ def test_sage_retry_refuses_a_different_irj(tmp_path: Path) -> None:
     assert store.get(invoice_id).irj_number == "000005"
 
 
+def test_purchase_ledger_can_change_an_automatically_allocated_irj(
+    tmp_path: Path,
+) -> None:
+    lifecycle, store, invoice_id = _lifecycle(tmp_path)  # Acme: automatic IRJs
+    store.update_fields(
+        invoice_id,
+        status="Awaiting Sage Registration",
+        invoice_type="po",
+        company="Acme Trading Ltd",
+        supplier="Supplier Ltd",
+        irj_number="000005",
+    )
+
+    lifecycle.register_in_sage(
+        invoice_id, irj_number="004321", recorded_by="Purchase Ledger"
+    )
+
+    assert store.get(invoice_id).irj_number == "004321"
+
+
 # 7. Reverting a foreign payment route ---------------------------------------
 
 
