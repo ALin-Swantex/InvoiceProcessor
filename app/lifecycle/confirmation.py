@@ -244,13 +244,17 @@ class ConfirmationStage(LifecycleBase):
                     "po_matching",
                     recipient=str(decision.notification_recipient),
                     subject=(
-                        f"New invoice ({invoice.original_filename}) waiting for "
+                        f"New invoice ({invoice.original_filename}) is waiting for "
                         "PO matching"
                     ),
                     body=(
-                        f"New invoice ({invoice.original_filename}) is waiting for "
-                        f"PO matching. IRJ: {irj_number or 'assigned at Sage registration'}. PO: "
-                        f"{purchase_order_number}."
+                        f"A new invoice ({invoice.original_filename}) from "
+                        f"{supplier or 'an unknown supplier'} is waiting for PO "
+                        "matching.\n\n"
+                        f"IRJ: {irj_number or 'Assigned at Sage registration'}\n"
+                        f"PO: {purchase_order_number or 'Not given'}\n\n"
+                        f"View invoices waiting for PO matching here:\n"
+                        f"{self._app_url('po-matching')}"
                     ),
                 )
                 self._log_purchase_ledger(
@@ -494,7 +498,7 @@ class ConfirmationStage(LifecycleBase):
             "approval_1",
             recipient=entry.approver1.email,
             subject=(
-                f"New invoice ({invoice.original_filename}) waiting for approval"
+                f"New invoice ({invoice.original_filename}) is waiting for approval"
             ),
             body=self._approval_email_body(record, 1, reminder=False),
         )

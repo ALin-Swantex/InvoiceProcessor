@@ -12,6 +12,15 @@ from app.statuses import Status
 from app.lifecycle.base import LifecycleBase
 
 
+def _sentence(text: str) -> str:
+    """Free text as a sentence: a capital first letter and a full stop."""
+    text = text.strip()
+    if not text:
+        return text
+    text = text[0].upper() + text[1:]
+    return text if text[-1] in ".!?" else f"{text}."
+
+
 class NotificationStage(LifecycleBase):
     def _send_stage_email_once(
         self,
@@ -77,9 +86,9 @@ class NotificationStage(LifecycleBase):
     def _approval_email_body(self, invoice: InvoiceRecord, level: int, *, reminder: bool) -> str:
         prefix = "Reminder: " if reminder else ""
         return (
-            f"{prefix}invoice {invoice.irj_number or invoice.original_filename} "
+            f"{prefix}Invoice {invoice.irj_number or invoice.original_filename} "
             f"({invoice.supplier or 'supplier unknown'}) is waiting for your approval.\n\n"
-            f"View all pending invoices: {self._app_url(f'approver{level}')}"
+            f"View all pending invoices here:\n{self._app_url(f'approver{level}')}"
         )
 
     def _notify_purchase_ledger_rejection(self, invoice: InvoiceRecord) -> None:
@@ -94,9 +103,9 @@ class NotificationStage(LifecycleBase):
                 subject=f"Invoice ({invoice.original_filename}) rejected",
                 body=(
                     f"Invoice {invoice.irj_number or invoice.original_filename} "
-                    f"({invoice.supplier or 'supplier unknown'}) was rejected.\n"
-                    f"Reason: {invoice.rejection_reason or 'No reason recorded.'}\n\n"
-                    f"View rejected invoices: {self._app_url('rejected')}"
+                    f"({invoice.supplier or 'supplier unknown'}) was rejected.\n\n"
+                    f"Reason: {_sentence(invoice.rejection_reason or 'No reason recorded')}\n\n"
+                    f"View rejected invoices here:\n{self._app_url('rejected')}"
                 ),
             )
         except Exception as error:
@@ -159,7 +168,7 @@ class NotificationStage(LifecycleBase):
                 did_send = send_email_notification(
                     recipient=str(recipient),
                     subject=(
-                        f"{'On-hold ' if on_hold else ''}invoice approval reminder: "
+                        f"{'On-hold invoice' if on_hold else 'Invoice'} approval reminder: "
                         f"{invoice.irj_number or invoice.original_filename}"
                     ),
                     body=self._approval_email_body(invoice, level, reminder=True),

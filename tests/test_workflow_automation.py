@@ -143,6 +143,37 @@ def test_rejection_emails_purchase_ledger_with_rejected_queue_link(
     assert "?tab=rejected" in sent[0][1]
 
 
+def test_notification_emails_read_as_full_sentences(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lifecycle, store, invoice_id = lifecycle_with_invoice(tmp_path)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        "app.lifecycle.notifications.send_email_notification",
+        lambda *, recipient, subject, body: sent.append(body) or True,
+    )
+    store.update_fields(
+        invoice_id,
+        status="Awaiting PO Matching",
+        company="Acme Trading Ltd",
+        supplier="Supplier Ltd",
+        irj_number="000004",
+    )
+    record = store.get(invoice_id)
+
+    approval = lifecycle._approval_email_body(record, 1, reminder=False)
+    reminder = lifecycle._approval_email_body(record, 1, reminder=True)
+    lifecycle.reject_invoice(
+        invoice_id, reason="wrong quantity", recorded_by="Purchasing"
+    )
+
+    assert approval.startswith(
+        "Invoice 000004 (Supplier Ltd) is waiting for your approval."
+    )
+    assert reminder.startswith("Reminder: Invoice 000004")
+    assert "Reason: Wrong quantity.\n" in sent[0]
+
+
 @pytest.mark.parametrize(
     ("methods", "currency", "expected_status"),
     [

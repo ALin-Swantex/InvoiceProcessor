@@ -904,7 +904,7 @@ def test_approval_query_cycle_does_not_repeat_stage_email(
     )
 
     invoice_id = _upload_and_confirm(client)
-    assert sent_subjects == ["New invoice (invoice.pdf) waiting for approval"]
+    assert sent_subjects == ["New invoice (invoice.pdf) is waiting for approval"]
 
     login(client, "jordan.blake", "ChangeMe-App1!")
     hold = client.post(
@@ -923,7 +923,7 @@ def test_approval_query_cycle_does_not_repeat_stage_email(
         json={"resolution_notes": "Coding confirmed."},
     )
     assert resumed.status_code == 200
-    assert sent_subjects == ["New invoice (invoice.pdf) waiting for approval"]
+    assert sent_subjects == ["New invoice (invoice.pdf) is waiting for approval"]
 
     lifecycle = client.app.state.lifecycle
     lifecycle._send_stage_email_once(
@@ -933,7 +933,7 @@ def test_approval_query_cycle_does_not_repeat_stage_email(
         subject="Duplicate approval request",
         body="This must not be sent.",
     )
-    assert sent_subjects == ["New invoice (invoice.pdf) waiting for approval"]
+    assert sent_subjects == ["New invoice (invoice.pdf) is waiting for approval"]
 
 
 def test_failed_stage_email_can_be_retried_once(

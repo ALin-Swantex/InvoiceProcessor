@@ -148,7 +148,7 @@ class ApprovalStage(LifecycleBase):
                     "approval_2",
                     recipient=str(invoice.approver2_email),
                     subject=(
-                        f"New invoice ({invoice.original_filename}) waiting for "
+                        f"New invoice ({invoice.original_filename}) is waiting for "
                         "approval"
                     ),
                     body=self._approval_email_body(record, 2, reminder=False),
