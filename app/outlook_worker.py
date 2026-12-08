@@ -151,6 +151,9 @@ class OutlookInvoiceWorker:
     ) -> int:
         if received_since is None:
             received_since = self._local_polling_start()
+        intake_start = _intake_start_date()
+        if intake_start is not None:
+            received_since = max(received_since, intake_start)
         messages = await self.retriever.list_invoice_emails(
             limit=limit,
             unread_only=True,
@@ -535,6 +538,21 @@ class WorkerLoopSettings:
                 "OUTLOOK_PROCESSING_STALE_SECONDS", DEFAULT_STALE_PROCESSING_SECONDS
             ),
         )
+
+
+def _intake_start_date() -> datetime | None:
+    """Midnight (London) on OUTLOOK_INTAKE_START_DATE: mailbox polling never
+    looks at emails received before it, whatever the lookback or catch-up."""
+    value = os.environ.get("OUTLOOK_INTAKE_START_DATE", "").strip()
+    if not value:
+        return None
+    try:
+        day = datetime.strptime(value, "%Y-%m-%d")
+    except ValueError as error:
+        raise RuntimeError(
+            "OUTLOOK_INTAKE_START_DATE must be a date like 2027-01-04."
+        ) from error
+    return day.replace(tzinfo=ZoneInfo("Europe/London")).astimezone(timezone.utc)
 
 
 def _as_utc(timestamp: str) -> datetime:

@@ -727,3 +727,30 @@ def test_failed_registration_removes_the_local_download(tmp_path: Path) -> None:
         asyncio.run(worker.process_next())
 
     assert not retriever.downloads[0].exists()
+
+
+def test_local_polling_never_looks_before_the_intake_start_date(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pdf_path = tmp_path / "invoice.pdf"
+    pdf_path.write_bytes(VALID_PDF_BYTES)
+    retriever = FakeOutlookRetriever(pdf_path)
+    worker = OutlookInvoiceWorker(
+        OutlookNotificationStore(tmp_path / "notifications.db"),
+        InvoiceStore(tmp_path / "invoices.db"),
+        retriever,
+    )
+    monkeypatch.setenv("OUTLOOK_INTAKE_START_DATE", "2026-09-24")
+
+    # A catch-up reaching further back is cut to the start date (midnight UK, BST).
+    asyncio.run(worker.enqueue_from_mailbox(received_since=datetime(2026, 9, 1, tzinfo=timezone.utc)))
+    assert retriever.received_since == datetime(2026, 9, 23, 23, tzinfo=timezone.utc)
+
+    # A later window is left alone.
+    later = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    asyncio.run(worker.enqueue_from_mailbox(received_since=later))
+    assert retriever.received_since == later
+
+    monkeypatch.setenv("OUTLOOK_INTAKE_START_DATE", "24/09/2026")
+    with pytest.raises(RuntimeError, match="OUTLOOK_INTAKE_START_DATE"):
+        asyncio.run(worker.enqueue_from_mailbox(received_since=later))

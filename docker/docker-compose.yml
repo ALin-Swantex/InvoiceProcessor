@@ -25,6 +25,10 @@ x-app: &app
     SHAREPOINT_INVOICE_CACHE_DIR: /data/sharepoint_invoice_cache
   volumes:
     - invoice-data:/data
+  # Lets host.docker.internal reach this machine on a Linux Docker Engine
+  # (Docker Desktop already provides it).
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   restart: unless-stopped
 
 services:

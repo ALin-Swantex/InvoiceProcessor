@@ -40,7 +40,7 @@ invoice-processor-demo = "app.demo:main"
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["static/*", "postgres_migrations/*.sql", "*.template"]
+app = ["static/*", "static/js/*", "postgres_migrations/*.sql", "*.template"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
