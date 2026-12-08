@@ -40,10 +40,8 @@ class ConfirmationRequest(BaseModel):
     purchase_ledger_recipient: str | None = None
 
 
-class InvoiceConfirmRequest(BaseModel):
-    """Purchase Ledger's confirmation of AI-extracted (or manually entered)
-    invoice fields. Triggers IRJ numbering, PO/nominal routing, SharePoint
-    filing, and approver assignment."""
+class InvoiceDetailsRequest(BaseModel):
+    """An invoice's details as Purchase Ledger corrects them."""
 
     company: str
     supplier: str
@@ -54,6 +52,13 @@ class InvoiceConfirmRequest(BaseModel):
     # list response, so only finite numbers are accepted.
     invoice_value: float | None = Field(None, allow_inf_nan=False)
     currency: str | None = "GBP"
+
+
+class InvoiceConfirmRequest(InvoiceDetailsRequest):
+    """Purchase Ledger's confirmation of AI-extracted (or manually entered)
+    invoice fields. Triggers IRJ numbering, PO/nominal routing, SharePoint
+    filing, and approver assignment."""
+
     override_duplicate: bool = False
     correction_reason: str | None = None
 

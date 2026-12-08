@@ -126,6 +126,42 @@
     </form>
   </dialog>
 
+  <dialog id="invoice-details-dialog" aria-labelledby="invoice-details-title">
+    <form id="invoice-details-form" class="dialog-content">
+      <h2 id="invoice-details-title">Edit invoice details</h2>
+      <p id="invoice-details-context"></p>
+      <p>Adding or removing the PO number, or changing the company, routes the invoice again: with a PO it goes to PO Matching, without one to Sage Registration.</p>
+      <div class="grid">
+        <label>Company
+          <select id="invoice-details-company" required></select>
+        </label>
+        <label>Supplier
+          <select id="invoice-details-supplier" required></select>
+        </label>
+        <label>Supplier invoice number
+          <input id="invoice-details-number" autocomplete="off">
+        </label>
+        <label>PO number
+          <input id="invoice-details-po" autocomplete="off" placeholder="Blank if none">
+        </label>
+        <label>Invoice date
+          <input id="invoice-details-date" type="date">
+        </label>
+        <label>Value
+          <input id="invoice-details-value" type="number" step="0.01" inputmode="decimal">
+        </label>
+        <label>Currency
+          <input id="invoice-details-currency" maxlength="3" autocapitalize="characters">
+        </label>
+      </div>
+      <div id="invoice-details-error" class="error" role="alert"></div>
+      <div class="actions">
+        <button type="button" class="secondary" id="invoice-details-cancel">Cancel</button>
+        <button type="submit" class="primary">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="company-choice-dialog" class="company-choice-dialog" aria-labelledby="company-choice-title">
     <form method="dialog" class="dialog-content">
       <h2 id="company-choice-title">Which company is this invoice for?</h2>

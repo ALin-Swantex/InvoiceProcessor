@@ -51,6 +51,144 @@ class ConfirmationStage(LifecycleBase):
                 f"Invoice {invoice_id} is not awaiting confirmation "
                 f"(status: {invoice.status})."
             )
+        return self._route_with_fields(
+            invoice,
+            company=company,
+            supplier=supplier,
+            supplier_invoice_number=supplier_invoice_number,
+            purchase_order_number=purchase_order_number,
+            invoice_date=invoice_date,
+            invoice_value=invoice_value,
+            currency=currency,
+            override_duplicate=override_duplicate,
+            recorded_by=recorded_by,
+            correction_reason=correction_reason,
+        )
+
+    def edit_invoice_details(
+        self,
+        invoice_id: int,
+        *,
+        company: str,
+        supplier: str,
+        supplier_invoice_number: str | None,
+        purchase_order_number: str | None,
+        invoice_date: str | None,
+        invoice_value: float | None,
+        currency: str | None,
+        recorded_by: str,
+    ) -> InvoiceRecord:
+        """Correct an invoice waiting in Sage Registration or PO Matching.
+
+        A changed PO number or company routes it again exactly as confirmation
+        does (PO given -> PO Matching, none -> Sage Registration); any other
+        correction is saved where it is, so a matched PO invoice stays matched.
+        A correction that would make it a duplicate is refused."""
+        invoice = self._require_invoice(invoice_id)
+        if invoice.status not in (
+            Status.AWAITING_SAGE_REGISTRATION,
+            Status.AWAITING_PO_MATCHING,
+        ):
+            raise InvoiceLifecycleError(
+                "Only an invoice in Sage Registration or PO Matching can be edited "
+                f"here (status: {invoice.status})."
+            )
+        company_profile = self.companies_store.get(company)
+        if company_profile is None:
+            raise InvoiceLifecycleError(f"'{company}' is not a recognised company.")
+        supplier_profile = self.suppliers_store.get(supplier)
+        if supplier_profile is not None:
+            supplier = supplier_profile.name
+        number_warnings = invoice_number_warnings(
+            supplier_invoice_number,
+            supplier=supplier,
+            pattern=(
+                supplier_profile.invoice_number_pattern
+                if supplier_profile is not None
+                else None
+            ),
+        )
+        if number_warnings:
+            raise InvoiceLifecycleError(" ".join(number_warnings))
+        duplicate = find_possible_duplicate(
+            self.invoice_store,
+            exclude_invoice_id=invoice_id,
+            company=company_profile.name,
+            supplier=supplier,
+            supplier_invoice_number=supplier_invoice_number,
+        )
+        if duplicate is not None:
+            raise InvoiceLifecycleError(
+                "These details make it a duplicate of "
+                f"{duplicate_reference(duplicate.invoice_id, duplicate.irj_number)} "
+                f"(matched on {duplicate.match_basis})."
+            )
+
+        fields: dict[str, object] = {
+            "company": company_profile.name,
+            "supplier": supplier,
+            "supplier_invoice_number": supplier_invoice_number,
+            "po_number": (purchase_order_number or "").strip() or None,
+            "invoice_date": invoice_date,
+            "invoice_value": invoice_value,
+            "currency": currency,
+        }
+        changes = [
+            f"{name.replace('_', ' ')} {getattr(invoice, name) or '(blank)'} -> "
+            f"{value or '(blank)'}"
+            for name, value in fields.items()
+            if getattr(invoice, name) != value
+        ]
+        if not changes:
+            return invoice
+        reroute = (
+            fields["po_number"] != ((invoice.po_number or "").strip() or None)
+            or company_profile.name.casefold() != (invoice.company or "").casefold()
+        )
+        if reroute:
+            record = self._route_with_fields(
+                invoice,
+                company=company_profile.name,
+                supplier=supplier,
+                supplier_invoice_number=supplier_invoice_number,
+                purchase_order_number=fields["po_number"],
+                invoice_date=invoice_date,
+                invoice_value=invoice_value,
+                currency=currency,
+                override_duplicate=True,  # checked above
+                recorded_by=recorded_by,
+                correction_reason=f"{recorded_by} edited the invoice details.",
+            )
+        else:
+            with self._claimed(invoice) as save:
+                record = save(status=invoice.status, **fields)
+        self._log_purchase_ledger(
+            event_type="invoice_details_edited",
+            message=(
+                f"{recorded_by} edited invoice "
+                f"{record.irj_number or record.original_filename}: "
+                f"{'; '.join(changes)}. It is in {record.status}."
+            ),
+            invoice_id=invoice_id,
+        )
+        return record
+
+    def _route_with_fields(
+        self,
+        invoice: InvoiceRecord,
+        *,
+        company: str,
+        supplier: str,
+        supplier_invoice_number: str | None,
+        purchase_order_number: str | None,
+        invoice_date: str | None,
+        invoice_value: float | None,
+        currency: str | None,
+        override_duplicate: bool,
+        recorded_by: str,
+        correction_reason: str | None,
+    ) -> InvoiceRecord:
+        invoice_id = invoice.id
         if invoice.document_type != "invoice":
             raise InvoiceLifecycleError(
                 "A supplier statement cannot enter the invoice workflow. "

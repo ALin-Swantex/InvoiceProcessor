@@ -34,6 +34,7 @@ from app.schemas import (
     FlagReviewRequest,
     ForeignAllocationRequest,
     InvoiceConfirmRequest,
+    InvoiceDetailsRequest,
     PaymentRequest,
     PaymentRouteRequest,
     PoMatchRequest,
@@ -516,6 +517,21 @@ def confirm_and_route_invoice(
         override_duplicate=request.override_duplicate,
         recorded_by=user.display_name,
         correction_reason=request.correction_reason,
+    )
+
+
+@router.post("/api/invoices/{invoice_id}/edit-details")
+def edit_invoice_details(
+    http_request: Request,
+    invoice_id: int,
+    request: InvoiceDetailsRequest,
+    user: User = Depends(require_role(*ROLES_PURCHASE_LEDGER_ADMIN)),
+) -> dict[str, object]:
+    return lifecycle_action(
+        get_lifecycle(http_request.app).edit_invoice_details,
+        invoice_id,
+        **request.model_dump(),
+        recorded_by=user.display_name,
     )
 
 

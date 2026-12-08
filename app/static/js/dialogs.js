@@ -112,6 +112,55 @@ async function collectSageRegistration(invoice) {
   return result;
 }
 
+// Purchase Ledger's corrections to an invoice in Sage Registration or
+// PO Matching. Resolves to the request body, or null when cancelled.
+async function collectInvoiceDetails(invoice, error = "") {
+  const dialog = document.getElementById("invoice-details-dialog");
+  const field = name => document.getElementById(`invoice-details-${name}`);
+  const companySelect = field("company");
+  const supplierSelect = field("supplier");
+  const fillOptions = (select, names, selected) => {
+    select.replaceChildren(...names.map(name => new Option(name, name)));
+    select.value = selected || "";
+  };
+  const loadSupplierOptions = async (company, selected) => {
+    const response = await fetch(`/api/suppliers?company=${encodeURIComponent(company)}`);
+    const names = response.ok ? (await response.json()).map(supplier => supplier.name) : [];
+    // Keep a supplier that is not set up for this company selectable.
+    if (selected && !names.includes(selected)) names.unshift(selected);
+    fillOptions(supplierSelect, ["", ...names], selected);
+  };
+  document.getElementById("invoice-details-context").textContent =
+    `${invoice.irj_number ? `IRJ ${invoice.irj_number} — ` : ""}${invoice.original_filename}`;
+  fillOptions(companySelect, invoiceCompanies.map(company => company.name), invoice.company);
+  await loadSupplierOptions(invoice.company, invoice.supplier);
+  companySelect.onchange = () => loadSupplierOptions(companySelect.value, "");
+  field("number").value = invoice.supplier_invoice_number || "";
+  field("po").value = invoice.po_number || "";
+  field("date").value = invoice.invoice_date || "";
+  field("value").value = invoice.invoice_value ?? "";
+  field("currency").value = invoice.currency || "GBP";
+  field("error").textContent = error;
+
+  const result = modalForm(dialog, document.getElementById("invoice-details-form"), field("cancel"), () => {
+    if (!companySelect.value || !supplierSelect.value) {
+      field("error").textContent = "Company and supplier are required.";
+      return undefined;
+    }
+    return {
+      company: companySelect.value,
+      supplier: supplierSelect.value,
+      supplier_invoice_number: field("number").value.trim() || null,
+      purchase_order_number: field("po").value.trim() || null,
+      invoice_date: field("date").value || null,
+      invoice_value: field("value").value === "" ? null : Number(field("value").value),
+      currency: field("currency").value.trim().toUpperCase() || "GBP",
+    };
+  });
+  companySelect.focus();
+  return result;
+}
+
 // ---------------------------------------------------------
 // In-page dialogs replacing window.prompt / window.confirm.
 // formDialog() resolves to an object of field values, or null

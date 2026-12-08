@@ -317,6 +317,7 @@ const SECTIONS = [
     actions: invoice => `
       ${pdfLinkButton(invoice)}
       ${currentUser && currentUser.role === "purchasing" ? "" : `
+        <button data-action="edit-details" data-id="${invoice.id}" class="secondary">Edit details</button>
         <button data-action="po-match" data-id="${invoice.id}">Mark matched</button>
         <button data-action="po-query" data-id="${invoice.id}">Record query</button>
         <button data-action="po-reject" data-id="${invoice.id}" class="danger">Reject</button>
@@ -328,6 +329,7 @@ const SECTIONS = [
     tab: "sage-registration",
     actions: invoice => `
       ${pdfLinkButton(invoice)}
+      <button data-action="edit-details" data-id="${invoice.id}" class="secondary">Edit details</button>
       <button data-action="register-sage" data-id="${invoice.id}">Register in Sage</button>
     `,
     empty: ["Nothing to register in Sage", "Confirmed nominal invoices appear here until their Sage registration and IRJ are confirmed."],
@@ -551,6 +553,28 @@ const ROW_ACTIONS = {
     });
     if (!reason) return false;
     await invoiceAction(`/api/invoices/${id}/reject`, { reason });
+  },
+
+  "edit-details": async ({ id, invoice }) => {
+    if (!invoice) throw new Error("Invoice could not be found.");
+    // A refused save (for example a duplicate) reopens the form with
+    // the reason and what was typed.
+    let shown = invoice;
+    let error = "";
+    for (;;) {
+      const details = await collectInvoiceDetails(shown, error);
+      if (!details) return false;
+      try {
+        const record = await invoiceAction(`/api/invoices/${id}/edit-details`, details);
+        showToast(record.status === invoice.status
+          ? "Invoice details saved."
+          : `Invoice details saved. It moved to ${record.status}.`);
+        return;
+      } catch (failure) {
+        shown = { ...invoice, ...details, po_number: details.purchase_order_number };
+        error = failure.message;
+      }
+    }
   },
 
   "register-sage": async ({ id, invoice }) => {
