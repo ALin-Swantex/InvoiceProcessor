@@ -126,10 +126,13 @@
     </form>
   </dialog>
 
-  <dialog id="invoice-details-dialog" aria-labelledby="invoice-details-title">
+  <dialog id="invoice-details-dialog" class="invoice-details-dialog" aria-labelledby="invoice-details-title">
     <form id="invoice-details-form" class="dialog-content">
       <h2 id="invoice-details-title">Edit invoice details</h2>
       <p id="invoice-details-context"></p>
+      <div class="invoice-details-layout">
+      <iframe class="invoice-details-pdf" id="invoice-details-pdf" title="Invoice PDF"></iframe>
+      <div>
       <p>Adding or removing the PO number, or changing the company, routes the invoice again: with a PO it goes to PO Matching, without one to Sage Registration.</p>
       <div class="grid">
         <label>Company
@@ -155,6 +158,8 @@
         </label>
       </div>
       <div id="invoice-details-error" class="error" role="alert"></div>
+      </div>
+      </div>
       <div class="actions">
         <button type="button" class="secondary" id="invoice-details-cancel">Cancel</button>
         <button type="submit" class="primary">Save changes</button>

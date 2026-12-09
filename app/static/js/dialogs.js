@@ -130,6 +130,9 @@ async function collectInvoiceDetails(invoice, error = "") {
     if (selected && !names.includes(selected)) names.unshift(selected);
     fillOptions(supplierSelect, ["", ...names], selected);
   };
+  const pdf = field("pdf");
+  const pdfUrl = invoicePdfUrl(invoice);
+  if (pdf.getAttribute("src") !== pdfUrl) pdf.src = pdfUrl;
   document.getElementById("invoice-details-context").textContent =
     `${invoice.irj_number ? `IRJ ${invoice.irj_number} — ` : ""}${invoice.original_filename}`;
   fillOptions(companySelect, invoiceCompanies.map(company => company.name), invoice.company);
