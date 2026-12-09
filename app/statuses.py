@@ -17,8 +17,8 @@ class Status:
     # InvoiceLifecycle._claimed), so two actions cannot both run.
     PROCESSING_UPDATE = "Processing Update"
 
-    # Older records only: PO invoices are now registered first (Dynamics or
-    # Card Manager), then matched by their approvers.
+    # PO invoices wait here once registered (Dynamics or Card Manager) until
+    # Purchase Ledger matches them against the PO; matching is their approval.
     AWAITING_PO_MATCHING = "Awaiting PO Matching"
     PO_QUERY = "PO Query / Matching Issue"
     # Nominal invoices are registered in Sage; PO invoices in Dynamics or

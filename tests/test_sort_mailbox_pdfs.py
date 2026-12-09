@@ -8,7 +8,6 @@ import pytest
 
 from app.ai_extraction import ExtractionError, ExtractionResult, ExtractionServiceError, ReferenceData
 from scripts.sort_mailbox_pdfs import (
-    Attachment,
     destination,
     run,
     safe_part,

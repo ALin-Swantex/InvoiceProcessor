@@ -28,11 +28,10 @@ from app.invoices import InvoiceRecord, InvoiceStore
 # under a new invoice row).
 # ---------------------------------------------------------------------------
 
-# Statuses that represent an invoice still actively moving through the
-# workflow, or one that has finished it. Rejected invoices are intentionally
-# still checked against -- a duplicate of a previously rejected invoice is
-# exactly the kind of thing Purchase Ledger should be told about.
-_COMPARABLE_STATUSES_EXCLUDED = set()  # every existing invoice is compared
+# Every existing invoice is compared, whatever its status. Rejected invoices
+# are intentionally still checked against -- a duplicate of a previously
+# rejected invoice is exactly the kind of thing Purchase Ledger should be told
+# about.
 
 
 @dataclass(frozen=True)
