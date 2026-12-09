@@ -85,13 +85,15 @@ async function collectSageRegistration(invoice) {
   const form = document.getElementById("sage-registration-form");
   const irjInput = document.getElementById("sage-registration-irj");
   const errorEl = document.getElementById("sage-registration-error");
+  document.getElementById("sage-registration-title").textContent =
+    `Confirm ${REGISTRATION_SYSTEMS[invoice.status] || "Sage"} registration`;
   document.getElementById("sage-registration-context").textContent =
     `${invoice.supplier || "Supplier"} — ${invoice.original_filename}`;
   irjInput.value = invoice.irj_number || "";
   const irjSetting = irjConfigurations.get(invoice.company);
   const isManual = irjSetting ? irjSetting.mode === "manual" : false;
-  // Always editable, except on a retry after Sage registration, when the
-  // IRJ is already in Sage.
+  // Always editable, except on a retry after registration, when the IRJ is
+  // already registered.
   irjInput.readOnly = Boolean(invoice.sage_registered_at);
   irjInput.title = isManual
     ? "Enter the IRJ from the paper records."

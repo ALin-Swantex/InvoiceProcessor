@@ -120,6 +120,27 @@ class NotificationStage(LifecycleBase):
                 invoice_id=invoice.id,
             )
 
+    def _notify_approvers_of_rejection(
+        self, invoice: InvoiceRecord, rejected_by: str
+    ) -> None:
+        """Email each approver of a rejected invoice the reason."""
+        for level in (1, 2):
+            recipient = (getattr(invoice, f"approver{level}_email") or "").strip()
+            if not recipient:
+                continue
+            self._send_stage_email(
+                invoice.id,
+                f"rejected_approver_{level}",
+                recipient=recipient,
+                subject=f"Invoice ({invoice.original_filename}) rejected",
+                body=(
+                    f"Invoice {invoice.irj_number or invoice.original_filename} "
+                    f"({invoice.supplier or 'supplier unknown'}) was rejected at "
+                    f"approval by {rejected_by}.\n\n"
+                    f"Reason: {_sentence(invoice.rejection_reason or 'No reason recorded')}"
+                ),
+            )
+
     def send_approval_digests(self, *, now: datetime | None = None) -> int:
         """Every half hour, email each approver one list of the invoices
         waiting in their approval queue, during working hours (07:00-19:00

@@ -473,7 +473,7 @@ def test_confirmation_api_returns_po_routing_decision(tmp_path) -> None:
 
     assert response.status_code == 200
     assert response.json()["route"] == "purchase_order"
-    assert response.json()["status"] == "Awaiting PO Matching"
+    assert response.json()["status"] == "Awaiting Dynamics Registration"
 
 
 def test_confirmation_api_returns_nominal_routing_decision(tmp_path) -> None:

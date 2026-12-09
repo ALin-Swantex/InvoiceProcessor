@@ -30,6 +30,8 @@ class ConfirmedInvoice:
     purchase_order_number: str | None = None
     po_matching_folder: str | None = None
     purchase_ledger_recipient: str | None = None
+    # Where a PO invoice is registered (the company's PO registration system).
+    po_registration_status: str = Status.AWAITING_DYNAMICS_REGISTRATION
 
 
 @dataclass(frozen=True)
@@ -58,7 +60,7 @@ def route_confirmed_invoice(invoice: ConfirmedInvoice) -> RoutingDecision:
             )
         return RoutingDecision(
             route="purchase_order",
-            status=Status.AWAITING_PO_MATCHING,
+            status=invoice.po_registration_status,
             destination_folder=str(invoice.po_matching_folder),
             destination_filename=(
                 clean_invoice_filename(invoice.original_filename)

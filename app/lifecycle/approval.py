@@ -40,6 +40,8 @@ class ApprovalStage(LifecycleBase):
             raise InvoiceLifecycleError(
                 "A comment explaining the hold is required."
             )
+        if decision == "rejected" and not (comments or "").strip():
+            raise InvoiceLifecycleError("A reason is required to reject an invoice.")
 
         now = datetime.now(timezone.utc).isoformat()
         with self._claimed(
@@ -116,6 +118,7 @@ class ApprovalStage(LifecycleBase):
                     invoice_id=invoice_id,
                 )
                 self._notify_purchase_ledger_rejection(record)
+                self._notify_approvers_of_rejection(record, recorded_by)
                 return record
 
             if level == 1 and invoice.approver2_name:

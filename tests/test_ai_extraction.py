@@ -1128,6 +1128,9 @@ def test_escalation_settings_come_from_the_environment(
 # --- automatic confirmation of confident invoices -------------------------------
 
 
+NO_PO = field(None, "low", None)
+
+
 def _with_auto_confirm(lifecycle: InvoiceLifecycle, enabled: bool) -> list[dict[str, Any]]:
     """Switch the setting and record confirm_and_route calls instead of routing."""
     lifecycle.configuration_getter = lambda key, default=None: (
@@ -1215,7 +1218,7 @@ def test_document_that_may_not_be_an_invoice_waits_for_review(tmp_path: Path) ->
 def test_confident_invoice_is_confirmed_automatically_when_switched_on(
     tmp_path: Path,
 ) -> None:
-    extractor, _ = extractor_for(llm_data())
+    extractor, _ = extractor_for(llm_data(purchase_order_number=NO_PO))
     lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
     calls = _with_auto_confirm(lifecycle, True)
 
@@ -1226,6 +1229,20 @@ def test_confident_invoice_is_confirmed_automatically_when_switched_on(
     assert calls[0]["recorded_by"] == "AI auto-confirm"
     assert calls[0]["supplier_invoice_number"] == "INV-1001"
     assert calls[0]["invoice_value"] == 1250.75
+
+
+def test_po_invoice_always_waits_for_purchase_ledger_to_confirm(
+    tmp_path: Path,
+) -> None:
+    extractor, _ = extractor_for(llm_data())  # confident, with PO-500
+    lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
+    calls = _with_auto_confirm(lifecycle, True)
+
+    result = lifecycle.run_extraction(invoice_id)
+
+    assert result.status == "Needs Review"
+    assert result.po_number == "PO-500"
+    assert calls == []
 
 
 def test_confident_invoice_still_waits_for_review_when_switched_off(
@@ -1242,7 +1259,9 @@ def test_confident_invoice_still_waits_for_review_when_switched_off(
 
 
 def test_doubtful_invoice_is_never_auto_confirmed(tmp_path: Path) -> None:
-    extractor, _ = extractor_for(llm_data(invoice_value=field(1250.75, "medium")))
+    extractor, _ = extractor_for(
+        llm_data(invoice_value=field(1250.75, "medium"), purchase_order_number=NO_PO)
+    )
     lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
     calls = _with_auto_confirm(lifecycle, True)
 
@@ -1257,7 +1276,7 @@ def test_refused_auto_confirmation_leaves_invoice_in_needs_review_with_reason(
 ) -> None:
     from app.invoice_lifecycle import InvoiceLifecycleError
 
-    extractor, _ = extractor_for(llm_data())
+    extractor, _ = extractor_for(llm_data(purchase_order_number=NO_PO))
     lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
     _with_auto_confirm(lifecycle, True)
 
@@ -1526,7 +1545,7 @@ def test_auto_confirm_uses_the_real_routing_and_cancels_duplicates(
 ) -> None:
     from app.approval_matrix import ApprovalMatrixStore
 
-    extractor, _ = extractor_for(llm_data())
+    extractor, _ = extractor_for(llm_data(purchase_order_number=NO_PO))
     lifecycle, invoices, invoice_id = lifecycle_for(tmp_path, extractor)
     approvals = ApprovalMatrixStore(tmp_path / "config.db")
     # The store seeds a route for this company and supplier.
@@ -1538,7 +1557,7 @@ def test_auto_confirm_uses_the_real_routing_and_cancels_duplicates(
 
     routed = lifecycle.run_extraction(invoice_id)
 
-    assert routed.status == "Awaiting PO Matching"
+    assert routed.status == "Awaiting Sage Registration"
     assert routed.irj_number
     assert routed.reviewed_by == "AI auto-confirm"
 
@@ -1564,7 +1583,7 @@ def test_unexpected_error_in_auto_confirm_leaves_invoice_in_needs_review(
     # or the email: the invoice waits for Purchase Ledger with the reason.
     from app.approval_matrix import ApprovalMatrixStore
 
-    extractor, _ = extractor_for(llm_data())
+    extractor, _ = extractor_for(llm_data(purchase_order_number=NO_PO))
     lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
     lifecycle.approval_matrix_store = ApprovalMatrixStore(tmp_path / "config.db")
     lifecycle.configuration_getter = lambda key, default=None: (
@@ -1587,7 +1606,7 @@ def test_unexpected_error_in_auto_confirm_leaves_invoice_in_needs_review(
 def test_number_near_the_file_name_holds_auto_confirm(tmp_path: Path) -> None:
     # A scan of 'INV-1007.pdf' read as INV-1001: no text layer to check
     # against, so the file name is the only cross-check.
-    extractor, _ = extractor_for(llm_data())
+    extractor, _ = extractor_for(llm_data(purchase_order_number=NO_PO))
     lifecycle, invoices, invoice_id = lifecycle_for(tmp_path, extractor)
     invoices.update_fields(invoice_id, original_filename="INV-1007.pdf")
     calls = _with_auto_confirm(lifecycle, True)

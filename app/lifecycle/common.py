@@ -44,6 +44,32 @@ STATUS_FOLDERS = {
 }
 
 
+# Where a company registers its PO invoices (nominal invoices always go to
+# Sage). Admin can change it per company; this is the starting setting.
+PO_REGISTRATION_STATUSES = {
+    "dynamics": Status.AWAITING_DYNAMICS_REGISTRATION,
+    "card_manager": Status.AWAITING_CARD_MANAGER_REGISTRATION,
+}
+_CARD_MANAGER_COMPANIES = {"ling", "gbcc", "pk", "gifted"}
+REGISTRATION_SYSTEM_NAMES = {
+    Status.AWAITING_SAGE_REGISTRATION: "Sage",
+    Status.AWAITING_DYNAMICS_REGISTRATION: "Dynamics",
+    Status.AWAITING_CARD_MANAGER_REGISTRATION: "Card Manager",
+}
+
+
+def po_registration_setting_key(company: str) -> str:
+    return f"po_registration:{company.strip().casefold()}"
+
+
+def default_po_registration(company: str) -> str:
+    return (
+        "card_manager"
+        if company.strip().casefold() in _CARD_MANAGER_COMPANIES
+        else "dynamics"
+    )
+
+
 class InvoiceExtractionUnavailableError(InvoiceLifecycleError):
     pass
 

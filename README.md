@@ -12,8 +12,12 @@ Outlook or manual upload
   → SharePoint Incoming
   → AI extraction and Purchase Ledger review
   → duplicate check and IRJ assignment
-  → PO matching or nominal Sage registration
-  → Approver 1 and optional Approver 2
+  → registration: nominal invoices in Sage; PO invoices in Dynamics or
+    Card Manager (set per company in Admin)
+  → approval: a nominal invoice goes to Approver 1, then optional
+    Approver 2 (a rejection always needs a reason, emailed to both
+    approvers); a PO invoice is matched against its PO by Purchase Ledger,
+    which is its approval, and a query is emailed to whoever can answer it
   → payment routing
   → payment
   → bank reconciliation

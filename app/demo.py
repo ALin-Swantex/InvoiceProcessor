@@ -138,19 +138,28 @@ def _sample_invoices(approver1_email: str, approver2_email: str) -> list[tuple[s
             review_reason="Looks like a supplier statement.",
             document_classification_confidence=0.62,
         )),
-        (Status.AWAITING_PO_MATCHING, dict(
+        (Status.AWAITING_DYNAMICS_REGISTRATION, dict(
             company=acme, supplier="Bright Paper Co", po_number="PO-55120",
-            irj_number="004512", invoice_value=3410.0, currency="GBP",
-            invoice_date="2026-11-03", supplier_invoice_number="BP-10431",
+            invoice_type="po", irj_number="004512", invoice_value=3410.0,
+            currency="GBP", invoice_date="2026-11-03",
+            supplier_invoice_number="BP-10431",
         )),
-        (Status.PO_QUERY, dict(
+        (Status.AWAITING_CARD_MANAGER_REGISTRATION, dict(
             company=acme, supplier="Kestrel Logistics", po_number="PO-55211",
-            po_query_notes="Quantity on invoice exceeds PO.",
-            po_query_category="quantity mismatch", invoice_value=950.0, currency="GBP",
+            invoice_type="po", irj_number="004526", invoice_value=950.0,
+            currency="GBP", supplier_invoice_number="KL-7790",
         )),
         (Status.AWAITING_SAGE_REGISTRATION, dict(
             company=north, supplier="Supplier Ltd", irj_number="004513",
-            invoice_value=512.2, currency="GBP", supplier_invoice_number="SL-2198",
+            invoice_type="nominal", invoice_value=512.2, currency="GBP",
+            supplier_invoice_number="SL-2198",
+        )),
+        (Status.AWAITING_PO_MATCHING, dict(
+            company=acme, supplier="Bright Paper Co", po_number="PO-55180",
+            invoice_type="po", irj_number="004527",
+            sage_registered_at="2026-11-20T10:00:00+00:00",
+            sage_registered_by="Purchase Ledger",
+            invoice_value=1890.0, currency="GBP", supplier_invoice_number="BP-10452",
         )),
         (Status.AWAITING_APPROVAL_1, dict(
             company=acme, supplier="Bright Paper Co", irj_number="004514",

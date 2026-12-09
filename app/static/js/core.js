@@ -1,8 +1,10 @@
 const SECTION_STATUSES = {
   "incoming": ["Awaiting AI Extraction"],
   "needs-review": ["Needs Review"],
-  "po-matching": ["Awaiting PO Matching", "PO Query / Matching Issue"],
   "sage-registration": ["Awaiting Sage Registration"],
+  "dynamics-registration": ["Awaiting Dynamics Registration"],
+  "card-manager-registration": ["Awaiting Card Manager Registration"],
+  "po-matching": ["Awaiting PO Matching", "PO Query / Matching Issue"],
   "approver1": ["Awaiting Approval 1"],
   "approver2": ["Awaiting Approval 2"],
   "on-hold": [
@@ -23,13 +25,19 @@ const SECTION_STATUSES = {
   "rejected": ["Rejected", "Cancelled - Duplicate", "Not an Invoice"],
   "customs-documents": ["Customs Declaration"],
 };
+// The system each registration section registers invoices in.
+const REGISTRATION_SYSTEMS = {
+  "Awaiting Sage Registration": "Sage",
+  "Awaiting Dynamics Registration": "Dynamics",
+  "Awaiting Card Manager Registration": "Card Manager",
+};
 // Which nav tabs each signed-in role may view. "admin" is a
 // config panel, not an invoice-status tab, and is only ever
 // shown to the admin role. Every other tab maps 1:1 onto
 // MANUAL_VS_AUTOMATED.md's manual decision steps.
 const ROLE_TABS = {
-  "admin": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "approver1", "approver2", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents", "admin"],
-  "purchase_ledger": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents"],
+  "admin": ["search", "incoming", "statements", "needs-review", "sage-registration", "dynamics-registration", "card-manager-registration", "po-matching", "approver1", "approver2", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents", "admin"],
+  "purchase_ledger": ["search", "incoming", "statements", "needs-review", "sage-registration", "dynamics-registration", "card-manager-registration", "po-matching", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents"],
   "approver1": ["search", "statements", "approver1", "on-hold"],
   "approver2": ["search", "statements", "approver2", "on-hold"],
   "purchasing": ["search", "statements", "po-matching"],

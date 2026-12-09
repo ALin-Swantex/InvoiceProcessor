@@ -204,3 +204,5 @@ class AutoConfirmUpdateRequest(BaseModel):
 class IrjConfigurationUpdateRequest(BaseModel):
     mode: str
     current_irj: str | None = None
+    # Where the company registers PO invoices: "dynamics" or "card_manager".
+    po_registration: str | None = None

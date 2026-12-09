@@ -17,9 +17,15 @@ class Status:
     # InvoiceLifecycle._claimed), so two actions cannot both run.
     PROCESSING_UPDATE = "Processing Update"
 
+    # Older records only: PO invoices are now registered first (Dynamics or
+    # Card Manager), then matched by their approvers.
     AWAITING_PO_MATCHING = "Awaiting PO Matching"
     PO_QUERY = "PO Query / Matching Issue"
+    # Nominal invoices are registered in Sage; PO invoices in Dynamics or
+    # Card Manager, depending on the company.
     AWAITING_SAGE_REGISTRATION = "Awaiting Sage Registration"
+    AWAITING_DYNAMICS_REGISTRATION = "Awaiting Dynamics Registration"
+    AWAITING_CARD_MANAGER_REGISTRATION = "Awaiting Card Manager Registration"
 
     AWAITING_APPROVAL_1 = "Awaiting Approval 1"
     AWAITING_APPROVAL_2 = "Awaiting Approval 2"
@@ -57,6 +63,13 @@ def processing_approval(level: int) -> str:
     """Held while an approval decision is being saved (like
     PROCESSING_CONFIRMATION)."""
     return f"Processing Approval {level}"
+
+
+REGISTRATION_STATUSES = (
+    Status.AWAITING_SAGE_REGISTRATION,
+    Status.AWAITING_DYNAMICS_REGISTRATION,
+    Status.AWAITING_CARD_MANAGER_REGISTRATION,
+)
 
 
 TERMINAL_STATUSES = (

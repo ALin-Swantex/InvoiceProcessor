@@ -45,7 +45,6 @@ async function showInvoice(invoice) {
   }
   retryApprovalRouteButton.style.display =
     invoice.status === "Needs Review" &&
-    invoice.invoice_type === "nominal" &&
     invoice.sage_registered_at
       ? ""
       : "none";

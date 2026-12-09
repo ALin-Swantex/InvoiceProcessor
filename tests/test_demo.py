@@ -47,6 +47,8 @@ def test_demo_app_signs_in_locally_and_shows_every_workflow_stage(
     statuses = {invoice["status"] for invoice in invoices.json()}
     assert len(invoices.json()) == len(_sample_invoices("a@example.test", "b@example.test"))
     assert {
+        "Awaiting Dynamics Registration",
+        "Awaiting Card Manager Registration",
         "Awaiting PO Matching",
         "Awaiting Approval 1",
         "Approved for Payment - BACS",

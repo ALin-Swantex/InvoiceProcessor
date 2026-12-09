@@ -27,6 +27,7 @@ from app.company_folders import (
 )
 from app.invoice_lifecycle import InvoiceLifecycle, InvoiceLifecycleError
 from app.invoices import InvoiceRecord
+from app.lifecycle.common import default_po_registration, po_registration_setting_key
 from app.sharepoint import SharePointClient, SharePointError
 
 logger = logging.getLogger("invoice_processor")
@@ -170,10 +171,15 @@ def irj_configuration(app: FastAPI, company: CompanyProfile) -> dict[str, object
         f"irj_mode:{company.name.strip().casefold()}",
         default_mode,
     )
+    po_registration = app.state.process_configuration_store.get(
+        po_registration_setting_key(company.name),
+        default_po_registration(company.name),
+    )
     return {
         "company": company.name,
         "mode": mode,
         "current_irj": app.state.irj_generator.current(company.name),
+        "po_registration": po_registration,
     }
 
 

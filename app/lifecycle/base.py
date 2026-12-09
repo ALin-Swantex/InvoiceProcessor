@@ -31,8 +31,14 @@ from app.sharepoint import SharePointClient, SharePointError
 from app.suppliers import SupplierStore
 from app.supplier_terms import SupplierTermsStore
 from app.workflow import clean_invoice_filename, prefixed_invoice_filename
-from app.statuses import Status
-from app.lifecycle.common import STATUS_FOLDERS, InvoiceLifecycleError
+from app.statuses import REGISTRATION_STATUSES, Status
+from app.lifecycle.common import (
+    PO_REGISTRATION_STATUSES,
+    STATUS_FOLDERS,
+    InvoiceLifecycleError,
+    default_po_registration,
+    po_registration_setting_key,
+)
 
 
 class LifecycleBase:
@@ -234,14 +240,28 @@ class LifecycleBase:
         if status == Status.PO_QUERY:
             return ON_HOLD_QUERIES_FOLDER
         structure = self._company_folders(invoice)
+        # A PO invoice is filed in PO Match from registration until it is matched.
+        if invoice.invoice_type == "po" and status in REGISTRATION_STATUSES:
+            return structure.po_match
         if status == Status.AWAITING_SAGE_REGISTRATION:
-            return (
-                structure.po_match
-                if invoice.invoice_type == "po"
-                else structure.nominal_invoices
-            )
+            return structure.nominal_invoices
         folder = STATUS_FOLDERS.get(status)
         return getattr(structure, folder) if folder else None
+
+    def _po_registration(self, company: str) -> str:
+        """Where this company registers PO invoices: 'dynamics' or 'card_manager'."""
+        default = default_po_registration(company)
+        if self.configuration_getter is None:
+            return default
+        value = self.configuration_getter(po_registration_setting_key(company), default)
+        return value if value in PO_REGISTRATION_STATUSES else default
+
+    def _registration_status(self, company: str, po_number: str | None) -> str:
+        """The registration section for an invoice: Sage without a PO,
+        otherwise the company's PO registration system."""
+        if not (po_number or "").strip():
+            return Status.AWAITING_SAGE_REGISTRATION
+        return PO_REGISTRATION_STATUSES[self._po_registration(company)]
 
     def _move_pdf_in_sharepoint(
         self,

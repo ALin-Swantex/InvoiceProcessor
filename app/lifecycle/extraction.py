@@ -288,7 +288,8 @@ class ExtractionStage(LifecycleBase):
             ),
             **extraction_metadata,
         )
-        if self._auto_confirm_enabled():
+        # PO invoices are always confirmed by Purchase Ledger, by hand.
+        if self._auto_confirm_enabled() and not result.purchase_order_number:
             return self._auto_confirm(record, result)
         return record
 

@@ -245,7 +245,7 @@ function sectionColumns(section, extra = []) {
 function onHoldActions(invoice) {
   if (invoice.status === "PO Query / Matching Issue") {
     return `
-      <button data-action="po-match" data-id="${invoice.id}">Mark matched</button>
+      <button data-action="po-match" data-id="${invoice.id}">PO Matched</button>
       <button data-action="po-reject" data-id="${invoice.id}" class="danger">Reject</button>
     `;
   }
@@ -279,6 +279,16 @@ function approvalActions(level) {
 }
 
 const PAYMENT_ROUTE_COLUMN = { label: "Payment route", value: i => i.payment_method || "—" };
+const PO_NUMBER_COLUMN = { label: "PO number", value: i => i.po_number || "—", className: "cell-ref" };
+
+function registrationActions(invoice) {
+  return `
+    ${pdfLinkButton(invoice)}
+    <button data-action="edit-details" data-id="${invoice.id}" class="secondary">Edit details</button>
+    <button data-action="register" data-id="${invoice.id}">Register in ${REGISTRATION_SYSTEMS[invoice.status]}</button>
+    <button data-action="po-reject" data-id="${invoice.id}" class="danger">Reject</button>
+  `;
+}
 
 // One entry per invoice queue. A queue lists the invoices whose
 // status is in SECTION_STATUSES[tab] (narrowed by `filter`) in the
@@ -310,29 +320,38 @@ const SECTIONS = [
     empty: ["Nothing flagged", "Documents the AI cannot route confidently, or that someone flags, will appear here for Purchase Ledger review."],
   },
   {
+    tab: "sage-registration",
+    actions: registrationActions,
+    empty: ["Nothing to register in Sage", "Confirmed nominal invoices appear here until their Sage registration and IRJ are confirmed."],
+  },
+  {
+    tab: "dynamics-registration",
+    extraColumns: [PO_NUMBER_COLUMN],
+    actions: registrationActions,
+    empty: ["Nothing to register in Dynamics", "Confirmed PO invoices for companies that use Dynamics appear here until they are registered."],
+  },
+  {
+    tab: "card-manager-registration",
+    extraColumns: [PO_NUMBER_COLUMN],
+    actions: registrationActions,
+    empty: ["Nothing to register in Card Manager", "Confirmed PO invoices for companies that use Card Manager appear here until they are registered."],
+  },
+  {
     tab: "po-matching",
     extraColumns: [
-      { label: "PO number", value: i => i.po_number || "—", className: "cell-ref" },
+      PO_NUMBER_COLUMN,
+      { label: "Query sent to", value: i => i.po_query_contact || "—" },
     ],
+    // Matching is a PO invoice's approval: matched, it goes to payment.
     actions: invoice => `
       ${pdfLinkButton(invoice)}
       ${currentUser && currentUser.role === "purchasing" ? "" : `
-        <button data-action="edit-details" data-id="${invoice.id}" class="secondary">Edit details</button>
-        <button data-action="po-match" data-id="${invoice.id}">Mark matched</button>
-        <button data-action="po-query" data-id="${invoice.id}">Record query</button>
+        <button data-action="po-match" data-id="${invoice.id}">PO Matched</button>
+        <button data-action="po-query" data-id="${invoice.id}" class="secondary">Send query</button>
         <button data-action="po-reject" data-id="${invoice.id}" class="danger">Reject</button>
       `}
     `,
-    empty: ["No invoices awaiting PO matching", "Invoices with a purchase order number arrive here after confirmation."],
-  },
-  {
-    tab: "sage-registration",
-    actions: invoice => `
-      ${pdfLinkButton(invoice)}
-      <button data-action="edit-details" data-id="${invoice.id}" class="secondary">Edit details</button>
-      <button data-action="register-sage" data-id="${invoice.id}">Register in Sage</button>
-    `,
-    empty: ["Nothing to register in Sage", "Confirmed nominal invoices appear here until their Sage registration and IRJ are confirmed."],
+    empty: ["No PO invoices awaiting matching", "Registered PO invoices wait here until Purchase Ledger matches them against their PO."],
   },
   {
     tab: "approver1",
@@ -523,22 +542,31 @@ const ROW_ACTIONS = {
     await invoiceAction(`/api/invoices/${id}/reject-flagged`, { reason });
   },
 
-  "po-query": async ({ id, subject }) => {
+  "po-query": async ({ id, invoice, subject }) => {
     const query = await formDialog({
       context: subject,
-      title: "Record PO query",
-      message: "The query is routed back for resolution before the invoice can be matched.",
-      confirmLabel: "Record query",
+      title: "Send PO query",
+      message: "The query is emailed to the person you name. The invoice waits in PO Matching, on hold, until it is matched or rejected.",
+      confirmLabel: "Send query",
       fields: [
-        { name: "notes", label: "Describe the PO matching issue", multiline: true },
         {
-          name: "category",
-          label: "Query category",
-          placeholder: "e.g. price discrepancy, missing PO, quantity mismatch",
+          name: "notes",
+          label: "What doesn't match",
+          multiline: true,
+          required: true,
+          placeholder: "e.g. 100 items received but the invoice charges for 120",
         },
         {
           name: "contact",
-          label: "Purchasing contact to route this query to (optional)",
+          label: "Send the query to (email address)",
+          type: "email",
+          required: true,
+          value: invoice?.po_query_contact || "",
+        },
+        {
+          name: "category",
+          label: "Query category (optional)",
+          placeholder: "e.g. price discrepancy, missing PO, quantity mismatch",
         },
       ],
     });
@@ -547,15 +575,15 @@ const ROW_ACTIONS = {
       matched: false,
       notes: query.notes,
       query_category: query.category || null,
-      purchasing_contact: query.contact || null,
+      purchasing_contact: query.contact,
     });
   },
 
   "po-reject": async ({ id, subject }) => {
     const reason = await promptDialog({
       context: subject,
-      title: "Reject PO invoice",
-      label: "Reason for rejecting this PO invoice",
+      title: "Reject invoice",
+      label: "Reason for rejection",
       required: true,
       confirmLabel: "Reject invoice",
       tone: "danger",
@@ -586,7 +614,7 @@ const ROW_ACTIONS = {
     }
   },
 
-  "register-sage": async ({ id, invoice }) => {
+  "register": async ({ id, invoice }) => {
     if (!invoice) throw new Error("Invoice could not be found.");
     const irjNumber = await collectSageRegistration(invoice);
     if (!irjNumber) return false;
@@ -613,6 +641,8 @@ const ROW_ACTIONS = {
       context: subject,
       title: "Reject invoice",
       label: "Reason for rejection",
+      // Both approvers are emailed the reason.
+      required: true,
       confirmLabel: "Reject invoice",
       tone: "danger",
     });

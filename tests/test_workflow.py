@@ -27,7 +27,7 @@ def confirmed_invoice(
     )
 
 
-def test_po_invoice_routes_to_matching_and_plans_notification() -> None:
+def test_po_invoice_routes_to_its_registration_and_plans_notification() -> None:
     decision = route_confirmed_invoice(
         confirmed_invoice(
             purchase_order_number="PO-7788",
@@ -37,7 +37,7 @@ def test_po_invoice_routes_to_matching_and_plans_notification() -> None:
     )
 
     assert decision.route == "purchase_order"
-    assert decision.status == "Awaiting PO Matching"
+    assert decision.status == "Awaiting Dynamics Registration"
     assert decision.destination_folder == "/Companies/Example/PO Matching"
     # The IRJ number must be visible against the
     # invoice in SharePoint throughout the whole process -- PO invoices are

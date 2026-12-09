@@ -29,6 +29,7 @@ from app.deps import (
     require_sharepoint_client,
     sync_sharepoint_companies,
 )
+from app.lifecycle.common import PO_REGISTRATION_STATUSES, po_registration_setting_key
 from app.metrics import build_metrics
 from app.schemas import (
     ApprovalMatrixRequest,
@@ -526,6 +527,14 @@ def admin_set_irj_configuration(
             status_code=422,
             detail="IRJ mode must be 'automatic' or 'manual'.",
         )
+    if (
+        request.po_registration is not None
+        and request.po_registration not in PO_REGISTRATION_STATUSES
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="PO registration must be 'dynamics' or 'card_manager'.",
+        )
     if request.current_irj is not None:
         current_irj = request.current_irj.strip()
         if not is_irj_number(current_irj):
@@ -547,4 +556,8 @@ def admin_set_irj_configuration(
         f"irj_mode:{company.name.strip().casefold()}",
         mode,
     )
+    if request.po_registration is not None:
+        app.state.process_configuration_store.set(
+            po_registration_setting_key(company.name), request.po_registration
+        )
     return irj_configuration(app, company)

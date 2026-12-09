@@ -1181,6 +1181,7 @@ def test_admin_sets_company_irj_mode_and_latest_paper_number(
         "company": "Acme Trading Ltd",
         "mode": "automatic",
         "current_irj": "004321",
+        "po_registration": "dynamics",
     }
 
     login(client, "purchase.ledger", "ChangeMe-PL1!")
@@ -1316,7 +1317,7 @@ def test_missing_approver_route_can_be_configured_and_retried(
     assert retried.json()["sage_reference"] is None
 
 
-def test_po_query_resolution_requires_sage_registration_before_approval(
+def test_older_po_matching_record_resolves_its_query_then_goes_to_registration(
     tmp_path: Path,
 ) -> None:
     client = make_client(tmp_path)
@@ -1336,7 +1337,11 @@ def test_po_query_resolution_requires_sage_registration_before_approval(
             "invoice_value": 750.0,
         },
     )
-    assert confirmed.json()["status"] == "Awaiting PO Matching"
+    assert confirmed.json()["status"] == "Awaiting Dynamics Registration"
+    # An invoice still in the PO matching step that came before registration.
+    client.app.state.invoice_store.update_fields(
+        invoice_id, status="Awaiting PO Matching"
+    )
     sharepoint_moves: list[tuple[object, ...]] = []
     client.app.state.lifecycle._move_pdf_in_sharepoint = (
         lambda *args: sharepoint_moves.append(args)
@@ -1348,7 +1353,7 @@ def test_po_query_resolution_requires_sage_registration_before_approval(
             "matched": False,
             "notes": "Goods receipt is missing.",
             "query_category": "missing goods receipt",
-            "purchasing_contact": "Purchasing Team",
+            "purchasing_contact": "purchasing@example.test",
         },
     )
     assert query.json()["status"] == "PO Query / Matching Issue"
@@ -1361,7 +1366,11 @@ def test_po_query_resolution_requires_sage_registration_before_approval(
     # A second query leaves the PDF in the On Hold - Queries folder.
     again = client.post(
         f"/api/invoices/{invoice_id}/po-match",
-        json={"matched": False, "notes": "Still no goods receipt."},
+        json={
+            "matched": False,
+            "notes": "Still no goods receipt.",
+            "purchasing_contact": "purchasing@example.test",
+        },
     )
     assert again.json()["status"] == "PO Query / Matching Issue"
     assert len(sharepoint_moves) == 1
@@ -1370,7 +1379,7 @@ def test_po_query_resolution_requires_sage_registration_before_approval(
         f"/api/invoices/{invoice_id}/po-match",
         json={"matched": True, "notes": "Goods receipt recorded."},
     )
-    assert matched.json()["status"] == "Awaiting Sage Registration"
+    assert matched.json()["status"] == "Awaiting Dynamics Registration"
     assert sharepoint_moves[-1][1] == "Invoices/Acme Trading Ltd/PO Invoices/PO Match"
     assert "Goods receipt is missing." in matched.json()["po_query_notes"]
     assert "Goods receipt recorded." in matched.json()["po_query_notes"]
@@ -1380,11 +1389,18 @@ def test_po_query_resolution_requires_sage_registration_before_approval(
         json={"irj_number": matched.json()["irj_number"]},
     )
     assert registered.status_code == 200
-    assert registered.json()["status"] == "Payment Routing Issue / On Hold"
+    # Registered, it comes back to PO Matching, which approves it for payment.
+    assert registered.json()["status"] == "Awaiting PO Matching"
     assert registered.json()["sage_registered_by"] == "Purchase Ledger"
+    approved = client.post(
+        f"/api/invoices/{invoice_id}/po-match", json={"matched": True, "notes": None}
+    )
+    assert approved.status_code == 200, approved.text
+    # This supplier has no payment method, so routing it needs Purchase Ledger.
+    assert approved.json()["status"] == "Payment Routing Issue / On Hold"
 
 
-def test_po_invoice_can_be_rejected_from_matching(tmp_path: Path) -> None:
+def test_older_po_matching_record_can_be_rejected(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     login(client, "purchase.ledger", "ChangeMe-PL1!")
     upload = client.post(
@@ -1400,6 +1416,9 @@ def test_po_invoice_can_be_rejected_from_matching(tmp_path: Path) -> None:
             "supplier_invoice_number": "PO-REJECT",
             "purchase_order_number": "PO-REJECT",
         },
+    )
+    client.app.state.invoice_store.update_fields(
+        invoice_id, status="Awaiting PO Matching"
     )
 
     rejected = client.post(

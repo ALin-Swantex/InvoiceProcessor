@@ -133,7 +133,7 @@
       <div class="invoice-details-layout">
       <iframe class="invoice-details-pdf" id="invoice-details-pdf" title="Invoice PDF"></iframe>
       <div>
-      <p>Adding or removing the PO number, or changing the company, routes the invoice again: with a PO it goes to PO Matching, without one to Sage Registration.</p>
+      <p>Adding or removing the PO number, or changing the company, routes the invoice again: without a PO it goes to Sage Registration, with one to the company's Dynamics or Card Manager Registration.</p>
       <div class="grid">
         <label>Company
           <select id="invoice-details-company" required></select>
@@ -230,8 +230,10 @@
         <p class="nav-group-label" id="nav-group-process">Process</p>
         <button data-tab="incoming">Incoming<span class="count" id="count-incoming">0</span></button>
         <button data-tab="needs-review">Flagged<span class="count" id="count-needs-review">0</span></button>
+        <button data-tab="sage-registration">Sage Registration<span class="count" id="count-sage-registration">0</span></button>
+        <button data-tab="dynamics-registration">Dynamics Registration<span class="count" id="count-dynamics-registration">0</span></button>
+        <button data-tab="card-manager-registration">Card Manager Registration<span class="count" id="count-card-manager-registration">0</span></button>
         <button data-tab="po-matching">PO Matching<span class="count" id="count-po-matching">0</span></button>
-        <button data-tab="sage-registration">Sage/Dynamics Registration<span class="count" id="count-sage-registration">0</span></button>
       </div>
       <div class="nav-group" role="group" aria-labelledby="nav-group-approve">
         <p class="nav-group-label" id="nav-group-approve">Approve</p>
@@ -525,8 +527,8 @@
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>Purchase Order Invoice Matching</h2>
-            <p class="card-subtitle">Match each invoice against its purchase order, or record a query.</p>
+            <h2>PO Matching</h2>
+            <p class="card-subtitle">Registered PO invoices waiting to be matched against their purchase order. Matching is the approval: a matched invoice goes to payment by its supplier's payment method. If something doesn't match, send a query to whoever can answer it.</p>
           </div>
         </div>
         <p class="role-note" id="po-matching-readonly-note" hidden>
@@ -541,11 +543,35 @@
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>Awaiting Sage/Dynamics Registration</h2>
-            <p class="card-subtitle">Register each invoice in Sage and confirm its IRJ number.</p>
+            <h2>Awaiting Sage Registration</h2>
+            <p class="card-subtitle">Register each nominal invoice in Sage and confirm its IRJ number. It then goes to its approvers.</p>
           </div>
         </div>
         <div class="content" id="sage-registration-table"><div class="skeleton" aria-hidden="true"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div></div>
+      </section>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="dynamics-registration">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>Awaiting Dynamics Registration</h2>
+            <p class="card-subtitle">Register each PO invoice in Dynamics and confirm its IRJ number. It then goes to PO Matching.</p>
+          </div>
+        </div>
+        <div class="content" id="dynamics-registration-table"><div class="skeleton" aria-hidden="true"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div></div>
+      </section>
+    </div>
+
+    <div class="tab-panel" data-tab-panel="card-manager-registration">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>Awaiting Card Manager Registration</h2>
+            <p class="card-subtitle">Register each PO invoice in Card Manager and confirm its IRJ number. It then goes to PO Matching.</p>
+          </div>
+        </div>
+        <div class="content" id="card-manager-registration-table"><div class="skeleton" aria-hidden="true"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div></div>
       </section>
     </div>
 
@@ -738,11 +764,13 @@
           </details>
 
           <details class="admin-block admin-collapsible">
-            <summary>IRJ numbering by company</summary>
+            <summary>IRJ numbering and PO registration by company</summary>
             <div class="admin-collapsible-content">
               <p class="admin-help">
                 Automatic companies continue from the latest paper IRJ.
-                Manual companies require a six-digit IRJ during Sage registration.
+                Manual companies require a six-digit IRJ during registration.
+                PO invoices are registered in Dynamics or Card Manager, as set
+                for their company; nominal invoices always go to Sage.
               </p>
               <div id="admin-irj-settings"></div>
             </div>
@@ -902,7 +930,7 @@
 
           <div class="admin-block">
             <h3>Automatic confirmation</h3>
-            <p class="admin-help">When on, an invoice the AI reads with full confidence (every field found, no warnings, not a duplicate, known company and supplier) skips Needs Review and moves straight on. Anything doubtful still goes to Needs Review. Off by default.</p>
+            <p class="admin-help">When on, an invoice the AI reads with full confidence (every field found, no warnings, not a duplicate, known company and supplier) skips Needs Review and moves straight on. Anything doubtful, and every PO invoice, still goes to Needs Review. Off by default.</p>
             <form class="admin-form" id="admin-auto-confirm-form">
               <label class="checkbox-label">
                 <input id="admin-auto-confirm" type="checkbox"> Confirm confident invoices automatically

@@ -262,7 +262,7 @@ function renderIrjSettings(irjSettings) {
   );
   document.getElementById("admin-irj-settings").innerHTML =
     '<table class="section-table"><thead><tr>' +
-    '<th>Company</th><th>Mode</th><th>Latest paper IRJ</th><th></th>' +
+    '<th>Company</th><th>Mode</th><th>Latest paper IRJ</th><th>PO invoices registered in</th><th></th>' +
     '</tr></thead><tbody>' +
     irjSettings.map(setting => `
                   <tr>
@@ -270,7 +270,7 @@ function renderIrjSettings(irjSettings) {
                     <td>
                       <select data-irj-mode="${escapeAttr(setting.company)}" aria-label="IRJ mode for ${escapeAttr(setting.company)}">
                         <option value="automatic" ${setting.mode === "automatic" ? "selected" : ""}>Automatic</option>
-                        <option value="manual" ${setting.mode === "manual" ? "selected" : ""}>Manual at Sage</option>
+                        <option value="manual" ${setting.mode === "manual" ? "selected" : ""}>Manual at registration</option>
                       </select>
                     </td>
                     <td>
@@ -285,7 +285,13 @@ function renderIrjSettings(irjSettings) {
                         ${setting.mode === "manual" ? "disabled" : ""}
                       >
                     </td>
-                    <td><button data-save-irj="${escapeAttr(setting.company)}" aria-label="Save IRJ settings for ${escapeAttr(setting.company)}">Save</button></td>
+                    <td>
+                      <select data-po-registration="${escapeAttr(setting.company)}" aria-label="PO registration system for ${escapeAttr(setting.company)}">
+                        <option value="dynamics" ${setting.po_registration === "dynamics" ? "selected" : ""}>Dynamics</option>
+                        <option value="card_manager" ${setting.po_registration === "card_manager" ? "selected" : ""}>Card Manager</option>
+                      </select>
+                    </td>
+                    <td><button data-save-irj="${escapeAttr(setting.company)}" aria-label="Save settings for ${escapeAttr(setting.company)}">Save</button></td>
                   </tr>
                 `).join("") + '</tbody></table>';
   document.querySelectorAll("[data-irj-mode]").forEach(select => {
@@ -310,11 +316,14 @@ function renderIrjSettings(irjSettings) {
         return;
       }
       try {
+        const poRegistration = document.querySelector(
+          `[data-po-registration="${CSS.escape(company)}"]`
+        ).value;
         await putJson(
           `/api/admin/irj-configurations/${encodeURIComponent(company)}`,
-          { mode, current_irj: currentIrj || null }
+          { mode, current_irj: currentIrj || null, po_registration: poRegistration }
         );
-        showToast(`${company} IRJ settings saved.`);
+        showToast(`${company} settings saved.`);
         await loadAdminPanel();
       } catch (error) {
         showToast(error.message, true);

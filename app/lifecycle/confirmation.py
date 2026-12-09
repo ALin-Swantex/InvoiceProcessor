@@ -16,8 +16,10 @@ from app.workflow import (
     RoutingValidationError,
     route_confirmed_invoice,
 )
-from app.statuses import Status
+from app.statuses import REGISTRATION_STATUSES, Status
 from app.lifecycle.common import (
+    PO_REGISTRATION_STATUSES,
+    REGISTRATION_SYSTEM_NAMES,
     InvoiceLifecycleError,
     _append_history_entry,
     _is_unique_violation,
@@ -78,20 +80,19 @@ class ConfirmationStage(LifecycleBase):
         currency: str | None,
         recorded_by: str,
     ) -> InvoiceRecord:
-        """Correct an invoice waiting in Sage Registration or PO Matching.
+        """Correct an invoice waiting in Sage, Dynamics or Card Manager
+        registration.
 
-        A changed PO number or company routes it again exactly as confirmation
-        does (PO given -> PO Matching, none -> Sage Registration); any other
-        correction is saved where it is, so a matched PO invoice stays matched.
-        A correction that would make it a duplicate is refused."""
+        A change that moves it to another registration section (adding or
+        removing the PO, or a company that registers PO invoices elsewhere),
+        or a change of company, routes it again exactly as confirmation does;
+        any other correction is saved where it is. A correction that would
+        make it a duplicate is refused."""
         invoice = self._require_invoice(invoice_id)
-        if invoice.status not in (
-            Status.AWAITING_SAGE_REGISTRATION,
-            Status.AWAITING_PO_MATCHING,
-        ):
+        if invoice.status not in REGISTRATION_STATUSES:
             raise InvoiceLifecycleError(
-                "Only an invoice in Sage Registration or PO Matching can be edited "
-                f"here (status: {invoice.status})."
+                "Only an invoice waiting for registration can be edited here "
+                f"(status: {invoice.status})."
             )
         company_profile = self.companies_store.get(company)
         if company_profile is None:
@@ -142,7 +143,8 @@ class ConfirmationStage(LifecycleBase):
         if not changes:
             return invoice
         reroute = (
-            fields["po_number"] != ((invoice.po_number or "").strip() or None)
+            self._registration_status(company_profile.name, fields["po_number"])
+            != invoice.status
             or company_profile.name.casefold() != (invoice.company or "").casefold()
         )
         if reroute:
@@ -345,6 +347,9 @@ class ConfirmationStage(LifecycleBase):
                             "PURCHASE_LEDGER_NOTIFICATION_EMAIL",
                             "purchase-ledger@example.test",
                         ),
+                        po_registration_status=PO_REGISTRATION_STATUSES[
+                            self._po_registration(company)
+                        ],
                     )
                 )
             except RoutingValidationError as error:
@@ -367,6 +372,7 @@ class ConfirmationStage(LifecycleBase):
             }
 
             if decision.route == "purchase_order":
+                system = REGISTRATION_SYSTEM_NAMES[decision.status]
                 record = save_claimed(
                     **base_fields,
                     invoice_type="po",
@@ -374,32 +380,15 @@ class ConfirmationStage(LifecycleBase):
                     review_reason=None,
                     routing_explanation=(
                         f"PO number {purchase_order_number} was confirmed by "
-                        f"{recorded_by}; routed to PO Matching."
-                    ),
-                )
-                self._send_stage_email(
-                    invoice_id,
-                    "po_matching",
-                    recipient=str(decision.notification_recipient),
-                    subject=(
-                        f"New invoice ({invoice.original_filename}) is waiting for "
-                        "PO matching"
-                    ),
-                    body=(
-                        f"A new invoice ({invoice.original_filename}) from "
-                        f"{supplier or 'an unknown supplier'} is waiting for PO "
-                        "matching.\n\n"
-                        f"IRJ: {irj_number or 'Assigned at Sage registration'}\n"
-                        f"PO: {purchase_order_number or 'Not given'}\n\n"
-                        f"View invoices waiting for PO matching here:\n"
-                        f"{self._app_url('po-matching')}"
+                        f"{recorded_by}; routed to {system} Registration, then PO "
+                        "Matching."
                     ),
                 )
                 self._log_purchase_ledger(
-                    event_type="po_awaiting_match",
+                    event_type="registration_pending",
                     message=(
-                        f"Invoice {irj_number or invoice.original_filename} ({supplier}) is awaiting PO matching "
-                        f"against PO {purchase_order_number}."
+                        f"Invoice {irj_number or invoice.original_filename} ({supplier}) "
+                        f"is awaiting {system} registration (PO {purchase_order_number})."
                     ),
                     invoice_id=invoice_id,
                 )
@@ -432,6 +421,9 @@ class ConfirmationStage(LifecycleBase):
         purchasing_contact: str | None = None,
         recorded_by: str = "Purchase Ledger",
     ) -> InvoiceRecord:
+        """PO matching is a PO invoice's approval. Matched, it is paid by its
+        supplier's payment method; a query holds it and is emailed to
+        ``purchasing_contact``, the person who can answer it."""
         invoice = self._require_invoice(invoice_id)
         if invoice.status not in (Status.AWAITING_PO_MATCHING, Status.PO_QUERY):
             raise InvoiceLifecycleError(
@@ -445,40 +437,60 @@ class ConfirmationStage(LifecycleBase):
                     f"{recorded_by} resolved PO query / matched",
                     notes or "Matched without additional resolution notes.",
                 )
-            # A queried invoice goes back to the PO matching folder; a matched
-            # one is already there.
+            if invoice.sage_registered_at is None:
+                # An older record from the PO matching step that came before
+                # registration: it is registered next. A queried invoice goes
+                # back to the PO matching folder; a matched one is already there.
+                registration = self._registration_status(
+                    str(invoice.company or ""), invoice.po_number
+                )
+                record = self._transition(
+                    invoice,
+                    registration,
+                    folder=self._company_folders(invoice).po_match,
+                    move_pdf=invoice.status == Status.PO_QUERY,
+                    po_query_notes=po_history or notes,
+                    po_query_category=None,
+                    po_query_contact=None,
+                )
+                self._log_purchase_ledger(
+                    event_type="registration_pending",
+                    message=(
+                        f"Invoice {invoice.irj_number or invoice.original_filename} "
+                        "matched against its PO and is awaiting "
+                        f"{REGISTRATION_SYSTEM_NAMES[registration]} registration."
+                    ),
+                    invoice_id=invoice_id,
+                )
+                return record
             record = self._transition(
                 invoice,
-                Status.AWAITING_SAGE_REGISTRATION,
-                folder=self._company_folders(invoice).po_match,
-                move_pdf=invoice.status == Status.PO_QUERY,
+                Status.APPROVED,
                 po_query_notes=po_history or notes,
                 po_query_category=None,
                 po_query_contact=None,
             )
             self._log_purchase_ledger(
-                event_type="sage_registration_pending",
+                event_type="approved",
                 message=(
-                    f"Invoice {invoice.irj_number} matched against its PO and is "
-                    "awaiting Sage registration."
+                    f"Invoice {invoice.irj_number} matched against PO "
+                    f"{invoice.po_number} by {recorded_by} and approved for payment."
                 ),
                 invoice_id=invoice_id,
             )
-            return record
+            return self.auto_route_for_payment(record.id)
 
+        query = (notes or "").strip()
+        recipient = (purchasing_contact or "").strip()
+        if not query:
+            raise InvoiceLifecycleError("Describe the query.")
+        if "@" not in recipient or any(character.isspace() for character in recipient):
+            raise InvoiceLifecycleError("Enter the email address to send the query to.")
         # A query puts the invoice and its PDF on hold (PO Invoices/On hold)
-        # until it is matched, which files it back in PO Match, or rejected.
-        query_context = " · ".join(
-            value
-            for value in (
-                f"Category: {query_category}" if query_category else None,
-                f"Contact: {purchasing_contact}" if purchasing_contact else None,
-            )
-            if value
-        )
-        query_details = notes or "No additional details supplied."
-        if query_context:
-            query_details = f"{query_details}\n{query_context}"
+        # until it is matched, which approves it for payment, or rejected.
+        query_details = f"{query}\nSent to: {recipient}"
+        if query_category:
+            query_details = f"{query_details} · Category: {query_category}"
         record = self._transition(
             invoice,
             Status.PO_QUERY,
@@ -489,14 +501,43 @@ class ConfirmationStage(LifecycleBase):
                 query_details,
             ),
             po_query_category=query_category,
-            po_query_contact=purchasing_contact,
+            po_query_contact=recipient,
+        )
+        amount = (
+            f"{invoice.currency or ''} {invoice.invoice_value:,.2f}".strip()
+            if invoice.invoice_value is not None
+            else "Not given"
+        )
+        reference = invoice.irj_number or invoice.original_filename
+        self._send_stage_email(
+            invoice_id,
+            # Each query is its own email.
+            f"po_query_{datetime.now(timezone.utc):%Y%m%dT%H%M%S%f}",
+            recipient=recipient,
+            subject=(
+                f"Query on invoice {reference} from "
+                f"{invoice.supplier or 'unknown supplier'} (PO {invoice.po_number})"
+            ),
+            body=(
+                f"{recorded_by} in Purchase Ledger has a query on this invoice "
+                "before it can be paid.\n\n"
+                f"Invoice: {reference} ({invoice.original_filename})\n"
+                f"Supplier: {invoice.supplier or 'Unknown'}\n"
+                f"PO: {invoice.po_number or 'Not given'}\n"
+                f"Amount: {amount}\n\n"
+                f"Query: {query}\n"
+                + (f"Category: {query_category}\n" if query_category else "")
+                + "\nPlease reply to this email with your answer. The invoice is "
+                "on hold until the query is resolved."
+            ),
         )
         self.activity_feed.add_event(
             event_type="po_query",
             target_role=ROLE_PURCHASING,
             message=(
-                f"Invoice {invoice.irj_number}: PO matching issue"
-                f"{f' ({query_category})' if query_category else ''} — {notes or 'see notes'}."
+                f"Invoice {reference}: PO matching query"
+                f"{f' ({query_category})' if query_category else ''} sent to "
+                f"{recipient} — {query}."
             ),
             invoice_id=invoice_id,
         )
@@ -509,16 +550,19 @@ class ConfirmationStage(LifecycleBase):
         irj_number: str,
         recorded_by: str,
     ) -> InvoiceRecord:
+        """Record the invoice's registration in Sage (nominal), Dynamics or
+        Card Manager (PO). A nominal invoice then goes to its approvers; a PO
+        invoice to PO Matching, which is its approval. The sage_registered_*
+        fields record the registration whichever system it was."""
         invoice = self._require_invoice(invoice_id)
         retrying_missing_route = (
             invoice.status == Status.NEEDS_REVIEW
-            and invoice.invoice_type == "nominal"
             and invoice.sage_registered_at is not None
             and not invoice.approver1_email
         )
-        if invoice.status != Status.AWAITING_SAGE_REGISTRATION and not retrying_missing_route:
+        if invoice.status not in REGISTRATION_STATUSES and not retrying_missing_route:
             raise InvoiceLifecycleError(
-                f"Invoice {invoice_id} is not awaiting Sage registration "
+                f"Invoice {invoice_id} is not awaiting registration "
                 f"(status: {invoice.status})."
             )
         normalized_irj = irj_number.strip()
@@ -529,7 +573,7 @@ class ConfirmationStage(LifecycleBase):
         if retrying_missing_route and normalized_irj != (invoice.irj_number or ""):
             raise InvoiceLifecycleError(
                 f"The IRJ number cannot be changed on retry; invoice {invoice_id} "
-                f"was registered in Sage as IRJ {invoice.irj_number}."
+                f"was registered as IRJ {invoice.irj_number}."
             )
         existing = self.invoice_store.get_by_irj_number(
             normalized_irj, str(invoice.company)
@@ -562,16 +606,22 @@ class ConfirmationStage(LifecycleBase):
                 raise
 
         if invoice.invoice_type == "po":
-            record = self._transition(invoice, Status.APPROVED, review_reason=None)
+            record = self._transition(
+                invoice,
+                Status.AWAITING_PO_MATCHING,
+                # Filed in PO Match already, unless it is retried from Needs Review.
+                move_pdf=invoice.status == Status.NEEDS_REVIEW,
+                review_reason=None,
+            )
             self._log_purchase_ledger(
-                event_type="approved",
+                event_type="po_awaiting_match",
                 message=(
-                    f"Invoice {invoice.irj_number} registered in Sage and approved "
-                    "for payment."
+                    f"Invoice {invoice.irj_number} ({invoice.supplier}) is registered "
+                    f"and awaiting PO matching against PO {invoice.po_number}."
                 ),
                 invoice_id=invoice_id,
             )
-            return self.auto_route_for_payment(record.id)
+            return record
 
         entry = self.approval_matrix_store.find(str(invoice.company), str(invoice.supplier))
         missing_route_detail = None
@@ -687,6 +737,7 @@ class ConfirmationStage(LifecycleBase):
         if invoice.status not in (
             Status.AWAITING_PO_MATCHING,
             Status.PO_QUERY,
+            *REGISTRATION_STATUSES,
         ):
             raise InvoiceLifecycleError(
                 f"Invoice {invoice_id} cannot be rejected from status {invoice.status}."
@@ -703,8 +754,8 @@ class ConfirmationStage(LifecycleBase):
         self._log_purchase_ledger(
             event_type="rejected",
             message=(
-                f"Invoice {invoice.irj_number} rejected by {recorded_by}: "
-                f"{reason.strip()}"
+                f"Invoice {invoice.irj_number or invoice.original_filename} "
+                f"rejected by {recorded_by}: {reason.strip()}"
             ),
             invoice_id=invoice_id,
         )
