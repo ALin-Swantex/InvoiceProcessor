@@ -9,12 +9,11 @@ from app.auth import ROLE_ADMIN, ROLE_APPROVER_1, ROLE_APPROVER_2
 
 
 # ---------------------------------------------------------------------------
-# Role access map — mirrors MANUAL_VS_AUTOMATED.md. Every state-changing
-# endpoint and every admin configuration endpoint is restricted to the
-# role(s) that should be able to perform that action; read endpoints are
-# open to any signed-in user so every role can see the full pipeline (the
+# Role access map. Every state-changing endpoint and every admin
+# configuration endpoint is restricted to the role(s) that should be able to
+# perform that action; approvers only see the invoices assigned to them. The
 # frontend nav then only surfaces the sections/actions relevant to the
-# signed-in role).
+# signed-in role.
 # ---------------------------------------------------------------------------
 ROLES_PURCHASE_LEDGER_ADMIN = (ROLE_PURCHASE_LEDGER, ROLE_ADMIN)
 ROLES_APPROVERS_ADMIN = (ROLE_APPROVER_1, ROLE_APPROVER_2, ROLE_ADMIN)
@@ -56,8 +55,8 @@ class InvoiceDetailsRequest(BaseModel):
 
 class InvoiceConfirmRequest(InvoiceDetailsRequest):
     """Purchase Ledger's confirmation of AI-extracted (or manually entered)
-    invoice fields. Triggers IRJ numbering, PO/nominal routing, SharePoint
-    filing, and approver assignment."""
+    invoice fields. Triggers IRJ numbering, PO/nominal routing to
+    registration, and SharePoint filing."""
 
     override_duplicate: bool = False
     correction_reason: str | None = None

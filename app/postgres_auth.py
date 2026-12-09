@@ -5,7 +5,7 @@ import json
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from app.auth import ALL_ROLES, SEED_USERS, SESSION_LIFETIME, AuthError, User
+from app.auth import ALL_ROLES, SESSION_LIFETIME, AuthError, User
 from app.postgres_settings import ConnectionFactory, PostgresSettings, postgres_connection_factory
 
 
@@ -19,33 +19,6 @@ class PostgresAuthStore:
         connection_factory: ConnectionFactory | None = None,
     ) -> None:
         self._connection_factory = connection_factory or postgres_connection_factory(settings)
-
-    def authenticate(self, username: str, password: str) -> User:
-        user = next(
-            (
-                User(seed_username, display_name, email, role)
-                for seed_username, display_name, email, role, seed_password in SEED_USERS
-                if secrets.compare_digest(seed_username.encode(), username.encode())
-                and secrets.compare_digest(seed_password.encode(), password.encode())
-            ),
-            None,
-        )
-        if user is None:
-            raise AuthError("Invalid username or password.")
-        return user
-
-    def create_session(self, username: str) -> str:
-        user = next(
-            (
-                User(seed_username, display_name, email, role)
-                for seed_username, display_name, email, role, _ in SEED_USERS
-                if seed_username == username
-            ),
-            None,
-        )
-        if user is None:
-            raise AuthError(f"Unknown local development identity '{username}'.")
-        return self.create_federated_session(user)
 
     def create_federated_session(self, user: User) -> str:
         if user.role not in ALL_ROLES:

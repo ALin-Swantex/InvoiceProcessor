@@ -20,7 +20,6 @@ from app.company_folders import (
     FLAGGED_INVOICES_FOLDER,
     INCOMING_INVOICES_FOLDER,
     REJECTED_INVOICES_FOLDER,
-    CompanyFolderStructure,
     discover_company_folder_structures,
 )
 from app.deps import (
@@ -29,7 +28,11 @@ from app.deps import (
     require_sharepoint_client,
     sync_sharepoint_companies,
 )
-from app.lifecycle.common import PO_REGISTRATION_STATUSES, po_registration_setting_key
+from app.lifecycle.common import (
+    PO_REGISTRATION_STATUSES,
+    irj_mode_setting_key,
+    po_registration_setting_key,
+)
 from app.metrics import build_metrics
 from app.schemas import (
     ApprovalMatrixRequest,
@@ -86,12 +89,24 @@ def admin_list_sharepoint_folders(
     }
 
 
-def _available_company_folder_structures(app: FastAPI) -> dict[str, CompanyFolderStructure]:
-    return {
+def _company_folder_fields(app: FastAPI, root: str) -> dict[str, str]:
+    """The folder fields of the company folder structure at ``root``, which
+    must exist in SharePoint."""
+    structure = {
         structure.root: structure
         for structure in discover_company_folder_structures(
             _sharepoint_folder_paths(app)
         )
+    }.get(root)
+    if structure is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Select a complete company folder structure from SharePoint.",
+        )
+    return {
+        "sharepoint_root_folder": structure.root,
+        "company_folder": structure.nominal_invoices,
+        "po_matching_folder": structure.po_match,
     }
 
 
@@ -103,17 +118,8 @@ def admin_create_company(
     app = http_request.app
     request_fields = request.model_dump()
     root = request_fields.pop("sharepoint_root_folder")
-    structure: CompanyFolderStructure | None = None
     if root:
-        structure = _available_company_folder_structures(app).get(root)
-        if structure is None:
-            raise HTTPException(
-                status_code=400,
-                detail="Select a complete company folder structure from SharePoint.",
-            )
-        request_fields["sharepoint_root_folder"] = structure.root
-        request_fields["company_folder"] = structure.nominal_invoices
-        request_fields["po_matching_folder"] = structure.po_match
+        request_fields.update(_company_folder_fields(app, root))
     elif not request.company_folder or not request.po_matching_folder:
         raise HTTPException(
             status_code=400,
@@ -137,17 +143,7 @@ def admin_update_company(
     fields = request.model_dump(exclude_unset=True)
     root = fields.get("sharepoint_root_folder")
     if isinstance(root, str):
-        structure = _available_company_folder_structures(app).get(root)
-        if structure is None:
-            raise HTTPException(
-                status_code=400,
-                detail="Select a complete company folder structure from SharePoint.",
-            )
-        fields.update(
-            sharepoint_root_folder=structure.root,
-            company_folder=structure.nominal_invoices,
-            po_matching_folder=structure.po_match,
-        )
+        fields.update(_company_folder_fields(app, root))
     try:
         profile = app.state.companies_store.update(name, **fields)
     except KeyError as error:
@@ -449,8 +445,6 @@ def admin_import_supplier_master_data(
             supplier_terms_store=app.state.supplier_terms_store,
             default_company=company,
         )
-    except HTTPException:
-        raise
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return {
@@ -553,8 +547,7 @@ def admin_set_irj_configuration(
             )
         app.state.irj_generator.set_current(company.name, current_irj)
     app.state.process_configuration_store.set(
-        f"irj_mode:{company.name.strip().casefold()}",
-        mode,
+        irj_mode_setting_key(company.name), mode
     )
     if request.po_registration is not None:
         app.state.process_configuration_store.set(

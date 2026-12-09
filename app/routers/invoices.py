@@ -162,11 +162,6 @@ def manual_upload_invoice(
                 content=content,
                 event_type="manual_intake",
             )
-        except InvoiceExtractionUnavailableError:
-            # The item was registered before extraction failed; return it
-            # so it stays visible for manual review.
-            item_id = str(item.get("id", ""))
-            record = app.state.invoice_store.get_by_sharepoint_item_id(item_id)
         except SharePointError as error:
             raise HTTPException(
                 status_code=503,
@@ -342,6 +337,24 @@ def delete_invoice(
     return {"id": invoice_id, "deleted": True}
 
 
+def _check_irj_number(irj_number: str) -> None:
+    if not is_irj_number(irj_number):
+        raise HTTPException(
+            status_code=422,
+            detail="An IRJ number must contain exactly six digits.",
+        )
+
+
+def _with_audit_trail(app, invoice) -> dict[str, object]:
+    return {
+        **asdict(invoice),
+        "audit_trail": [
+            asdict(event)
+            for event in app.state.activity_feed.list_for_invoice(invoice.id)
+        ],
+    }
+
+
 @router.get("/api/invoice-search")
 def search_invoice_by_irj(
     http_request: Request,
@@ -350,11 +363,7 @@ def search_invoice_by_irj(
 ) -> dict[str, object]:
     app = http_request.app
     normalized = irj_number.strip()
-    if not is_irj_number(normalized):
-        raise HTTPException(
-            status_code=422,
-            detail="An IRJ number must contain exactly six digits.",
-        )
+    _check_irj_number(normalized)
     # IRJ numbers are per company, so several invoices can share one; pick
     # the oldest the user may see (as get_by_irj_number did, by id).
     visible = [
@@ -368,12 +377,7 @@ def search_invoice_by_irj(
             status_code=404,
             detail=f"No invoice was found for IRJ number '{normalized}'.",
         )
-    result = asdict(invoice)
-    result["audit_trail"] = [
-        asdict(event)
-        for event in app.state.activity_feed.list_for_invoice(invoice.id)
-    ]
-    return result
+    return _with_audit_trail(app, invoice)
 
 
 @router.get("/api/invoice-search/filter")
@@ -388,11 +392,8 @@ def filter_invoices(
     normalized_irj = irj_number.strip() if irj_number else None
     normalized_company = company.strip().casefold() if company else None
     normalized_supplier = supplier.strip().casefold() if supplier else None
-    if normalized_irj and not is_irj_number(normalized_irj):
-        raise HTTPException(
-            status_code=422,
-            detail="An IRJ number must contain exactly six digits.",
-        )
+    if normalized_irj:
+        _check_irj_number(normalized_irj)
     if not normalized_irj and not normalized_company and not normalized_supplier:
         raise HTTPException(
             status_code=422,
@@ -401,21 +402,15 @@ def filter_invoices(
     scope = approver_scope(user)
     if scope is not None and not normalized_email(user.email):
         return []
-    matches = []
-    for invoice in app.state.invoice_store.search(
-        irj_number=normalized_irj,
-        company=normalized_company,
-        supplier=normalized_supplier,
-        approver=scope,
-    ):
-        result = asdict(invoice)
-        if normalized_irj:
-            result["audit_trail"] = [
-                asdict(event)
-                for event in app.state.activity_feed.list_for_invoice(invoice.id)
-            ]
-        matches.append(result)
-    return matches
+    return [
+        _with_audit_trail(app, invoice) if normalized_irj else asdict(invoice)
+        for invoice in app.state.invoice_store.search(
+            irj_number=normalized_irj,
+            company=normalized_company,
+            supplier=normalized_supplier,
+            approver=scope,
+        )
+    ]
 
 
 @router.get("/api/invoices/{invoice_id}/pdf")
@@ -564,9 +559,8 @@ def approve_invoice(
 ) -> dict[str, object]:
     app = http_request.app
     # Approver 1 may only decide level-1 approvals, Approver 2 only
-    # level-2 -- per MANUAL_VS_AUTOMATED.md each approver is a distinct
-    # human decision step and must not be able to act on the other
-    # level. Admin may act at either level (support/break-glass).
+    # level-2 -- each approver is a distinct human decision step and must
+    # not be able to act on the other level. Admin may act at either level (support/break-glass).
     if user.role == ROLE_APPROVER_1 and request.level != 1:
         raise HTTPException(
             status_code=403, detail="Approver 1 can only decide level-1 approvals."

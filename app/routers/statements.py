@@ -85,8 +85,6 @@ def get_statement_pdf(
             )
         content = client.download_item(item_id)
         validate_pdf(content)
-    except HTTPException:
-        raise
     except (SharePointError, InvalidPdfError) as error:
         raise HTTPException(
             status_code=502,

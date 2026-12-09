@@ -23,6 +23,8 @@ from app.lifecycle.common import (
     _append_history_entry,
     _is_unique_violation,
     approval_timers,
+    default_irj_mode,
+    irj_mode_setting_key,
     purchase_ledger_email,
 )
 from app.lifecycle.base import LifecycleBase
@@ -702,16 +704,10 @@ class ConfirmationStage(LifecycleBase):
         return existing_name.strip().casefold() == company_name.strip().casefold()
 
     def _uses_manual_irj(self, company: str) -> bool:
-        default = (
-            "manual"
-            if company.strip().casefold() in {"swan", "cel"}
-            else "automatic"
-        )
+        default = default_irj_mode(company)
         if self.configuration_getter is None:
             return default == "manual"
-        mode = self.configuration_getter(
-            f"irj_mode:{company.strip().casefold()}", default
-        )
+        mode = self.configuration_getter(irj_mode_setting_key(company), default)
         return str(mode).strip().casefold() == "manual"
 
     def reject_invoice(

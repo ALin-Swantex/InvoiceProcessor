@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 import hmac
 import logging
 import os
@@ -9,7 +10,13 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, Request, Response as FastAPIResponse
 from fastapi.responses import RedirectResponse
 
-from app.auth import AuthError, SESSION_COOKIE_NAME, User, get_current_user
+from app.auth import (
+    AuthError,
+    SESSION_COOKIE_NAME,
+    User,
+    authenticate_seed_user,
+    get_current_user,
+)
 from app.deps import cookies_are_secure, set_session_cookie
 from app.schemas import LoginRequest
 
@@ -22,6 +29,22 @@ logger = logging.getLogger("invoice_processor")
 OAUTH_STATE_COOKIE_NAME = "invoice_processor_oauth_state"
 
 router = APIRouter()
+
+
+def _entra_client(app):
+    client = app.state.entra_auth_client
+    if client is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Microsoft 365 sign-in is not configured.",
+        )
+    return client
+
+
+def _end_session(request: Request) -> None:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    if token:
+        request.app.state.auth_store.delete_session(token)
 
 
 @router.get("/api/auth/config")
@@ -42,28 +65,18 @@ def login(http_request: Request, request: LoginRequest, response: FastAPIRespons
             detail="Local password sign-in is disabled.",
         )
     try:
-        user = app.state.auth_store.authenticate(request.username, request.password)
+        user = authenticate_seed_user(request.username, request.password)
     except AuthError as error:
         raise HTTPException(status_code=401, detail=str(error)) from error
-    token = app.state.auth_store.create_session(user.username)
+    token = app.state.auth_store.create_federated_session(user)
     set_session_cookie(app, response, token)
-    return {
-        "username": user.username,
-        "display_name": user.display_name,
-        "email": user.email,
-        "role": user.role,
-    }
+    return asdict(user)
 
 
 @router.get("/api/auth/microsoft/login")
 def microsoft_login(http_request: Request) -> RedirectResponse:
     app = http_request.app
-    client = app.state.entra_auth_client
-    if client is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Microsoft 365 sign-in is not configured.",
-        )
+    client = _entra_client(app)
     try:
         flow = client.initiate_flow()
         app.state.auth_store.save_oauth_flow(str(flow["state"]), flow)
@@ -85,12 +98,7 @@ def microsoft_login(http_request: Request) -> RedirectResponse:
 @router.get("/api/auth/microsoft/callback")
 def microsoft_callback(request: Request) -> RedirectResponse:
     app = request.app
-    client = app.state.entra_auth_client
-    if client is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Microsoft 365 sign-in is not configured.",
-        )
+    client = _entra_client(app)
     state = request.query_params.get("state", "")
     expected_state = request.cookies.get(OAUTH_STATE_COOKIE_NAME, "")
     if not state or not hmac.compare_digest(state, expected_state):
@@ -121,9 +129,7 @@ def microsoft_logout(request: Request) -> RedirectResponse:
     client = app.state.entra_auth_client
     if client is None:
         return RedirectResponse("/", status_code=302)
-    token = request.cookies.get(SESSION_COOKIE_NAME)
-    if token:
-        app.state.auth_store.delete_session(token)
+    _end_session(request)
     response = RedirectResponse(client.logout_url(), status_code=302)
     response.delete_cookie(SESSION_COOKIE_NAME)
     return response
@@ -131,22 +137,14 @@ def microsoft_logout(request: Request) -> RedirectResponse:
 
 @router.post("/api/auth/logout")
 def logout(request: Request, response: FastAPIResponse) -> dict[str, str]:
-    app = request.app
-    token = request.cookies.get(SESSION_COOKIE_NAME)
-    if token:
-        app.state.auth_store.delete_session(token)
+    _end_session(request)
     response.delete_cookie(SESSION_COOKIE_NAME)
     return {"status": "signed_out"}
 
 
 @router.get("/api/auth/me")
 def me(user: User = Depends(get_current_user)) -> dict[str, object]:
-    return {
-        "username": user.username,
-        "display_name": user.display_name,
-        "email": user.email,
-        "role": user.role,
-    }
+    return asdict(user)
 
 
 @router.get("/api/health")

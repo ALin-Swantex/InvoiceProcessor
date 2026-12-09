@@ -9,18 +9,22 @@ from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request
 
+from app.activity_feed import (
+    ROLE_APPROVER_1,
+    ROLE_APPROVER_2,
+    ROLE_PURCHASE_LEDGER,
+    ROLE_PURCHASING,
+)
+
 
 # ---------------------------------------------------------------------------
 # ROLE MODEL
 # ---------------------------------------------------------------------------
-# These are the only roles the system understands. They map directly onto
-# MANUAL_VS_AUTOMATED.md: every endpoint and every frontend section is
-# restricted to the role(s) that should be able to see or act on it.
+# These are the only roles the system understands: every endpoint and every
+# frontend section is restricted to the role(s) that should be able to see or
+# act on it. The activity feed defines the non-admin roles (events target
+# them); admin is defined here.
 ROLE_ADMIN = "admin"
-ROLE_PURCHASE_LEDGER = "purchase_ledger"
-ROLE_APPROVER_1 = "approver1"
-ROLE_APPROVER_2 = "approver2"
-ROLE_PURCHASING = "purchasing"
 
 ALL_ROLES = (
     ROLE_ADMIN,
@@ -100,8 +104,26 @@ class AuthError(ValueError):
     pass
 
 
+def authenticate_seed_user(username: str, password: str) -> User:
+    """Local development sign-in against the placeholder SEED_USERS."""
+    user = next(
+        (
+            User(seed_username, display_name, email, role)
+            for seed_username, display_name, email, role, seed_password
+            in SEED_USERS
+            if secrets.compare_digest(seed_username.encode(), username.encode())
+            and secrets.compare_digest(seed_password.encode(), password.encode())
+        ),
+        None,
+    )
+    if user is None:
+        raise AuthError("Invalid username or password.")
+    return user
+
+
 class AuthStore:
-    """SQLite-backed sessions for identities supplied by Microsoft Entra."""
+    """SQLite sessions (tests and demo mode) for Microsoft Entra and local
+    development sign-ins."""
 
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path
@@ -185,42 +207,6 @@ class AuthStore:
             DROP TABLE IF EXISTS users;
             """
         )
-
-    # ------------------------------------------------------------------
-    # Authentication
-    # ------------------------------------------------------------------
-
-    def authenticate(self, username: str, password: str) -> User:
-        user = next(
-            (
-                User(seed_username, display_name, email, role)
-                for seed_username, display_name, email, role, seed_password
-                in SEED_USERS
-                if secrets.compare_digest(
-                    seed_username.encode(), username.encode()
-                )
-                and secrets.compare_digest(
-                    seed_password.encode(), password.encode()
-                )
-            ),
-            None,
-        )
-        if user is None:
-            raise AuthError("Invalid username or password.")
-        return user
-
-    def create_session(self, username: str) -> str:
-        user = next(
-            (
-                User(seed_username, display_name, email, role)
-                for seed_username, display_name, email, role, _ in SEED_USERS
-                if seed_username == username
-            ),
-            None,
-        )
-        if user is None:
-            raise AuthError(f"Unknown local development identity '{username}'.")
-        return self.create_federated_session(user)
 
     def create_federated_session(self, user: User) -> str:
         if user.role not in ALL_ROLES:

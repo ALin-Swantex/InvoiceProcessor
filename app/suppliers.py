@@ -12,13 +12,14 @@ from app.invoice_number_validation import validate_invoice_number_pattern
 # Suppliers — admin-maintained master data.
 #
 # The approval matrix (and by extension the supplier list backing it)
-# must be easy for an authorised member of staff to maintain. This mirrors app/companies.py: a SQLite-backed store
-# today, intended to become a SharePoint "Suppliers" List in production.
+# must be easy for an authorised member of staff to maintain. Like
+# app/companies.py, this SQLite store is for tests and demo mode; production
+# uses PostgreSQL (postgres_config.py).
 #
 # Matching a name against this list happens on canonical name or alias,
 # case-insensitively -- never a fuzzy/guessed match. If the AI-extracted
 # supplier does not match anything here, the invoice must be flagged for
-# manual review rather than silently proceeding (see MANUAL_VS_AUTOMATED.md).
+# manual review rather than silently proceeding.
 # ---------------------------------------------------------------------------
 
 

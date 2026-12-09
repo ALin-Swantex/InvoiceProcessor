@@ -61,6 +61,22 @@ REGISTRATION_SYSTEM_NAMES = {
 }
 
 
+# Companies that copy IRJ numbers from paper records unless Admin says otherwise.
+_MANUAL_IRJ_COMPANIES = {"swan", "cel"}
+
+
+def irj_mode_setting_key(company: str) -> str:
+    return f"irj_mode:{company.strip().casefold()}"
+
+
+def default_irj_mode(company: str) -> str:
+    return (
+        "manual"
+        if company.strip().casefold() in _MANUAL_IRJ_COMPANIES
+        else "automatic"
+    )
+
+
 def po_registration_setting_key(company: str) -> str:
     return f"po_registration:{company.strip().casefold()}"
 
