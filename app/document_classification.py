@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pypdf import PdfReader
+from app.pdf_validation import pdf_text
 
 
 @dataclass(frozen=True)
@@ -73,9 +73,4 @@ def classify_document_text(text: str) -> DocumentClassification:
 
 
 def classify_pdf_document(pdf_path: Path) -> DocumentClassification:
-    try:
-        reader = PdfReader(pdf_path)
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
-    except Exception:
-        text = ""
-    return classify_document_text(text)
+    return classify_document_text(pdf_text(pdf_path))

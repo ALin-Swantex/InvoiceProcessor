@@ -26,6 +26,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence
 from pypdf import PdfReader, PdfWriter
 
 from app.extraction_checks import UNGROUNDED_CAP, run_checks
+from app.pdf_validation import pdf_text
 
 
 DEFAULT_CONFIDENCE_THRESHOLD = 0.80
@@ -33,6 +34,7 @@ DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
 DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_ESCALATION_EFFORT = "high"
+_EFFORT_LEVELS = frozenset({"", "low", "medium", "high", "xhigh", "max"})
 PROMPT_VERSION = "llm-v16"
 MAX_OUTPUT_TOKENS = 16000
 
@@ -93,11 +95,11 @@ class ExtractionSettings:
             )
         if not self.model.strip():
             raise ExtractionConfigurationError("EXTRACTION_MODEL is required.")
-        if self.effort not in {"", "low", "medium", "high", "xhigh", "max"}:
+        if self.effort not in _EFFORT_LEVELS:
             raise ExtractionConfigurationError(
                 "EXTRACTION_EFFORT must be low, medium, high, xhigh or max."
             )
-        if self.escalation_effort not in {"", "low", "medium", "high", "xhigh", "max"}:
+        if self.escalation_effort not in _EFFORT_LEVELS:
             raise ExtractionConfigurationError(
                 "EXTRACTION_ESCALATION_EFFORT must be low, medium, high, xhigh or max."
             )
@@ -532,7 +534,7 @@ class ClaudeInvoiceExtractor:
             raise ExtractionError("The invoice is not a valid PDF.")
 
         analysis_bytes = self._pages_for_analysis(pdf_bytes)
-        text_layer = _pdf_text(analysis_bytes)
+        text_layer = pdf_text(analysis_bytes)
         settings = self.settings
 
         first: ExtractionResult | None = None
@@ -1061,14 +1063,6 @@ def _read_field(
     if not (isinstance(evidence, str) and evidence.strip()):
         score = min(score, UNEVIDENCED_CAP)
     return parsed, score
-
-
-def _pdf_text(pdf_bytes: bytes) -> str:
-    try:
-        reader = PdfReader(BytesIO(pdf_bytes))
-        return "\n".join(page.extract_text() or "" for page in reader.pages)
-    except Exception:
-        return ""
 
 
 def _translate_api_error(error: Exception) -> Exception:

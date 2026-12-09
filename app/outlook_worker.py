@@ -76,8 +76,7 @@ class OutlookRetriever(Protocol):
 
 class OutlookGraphRetriever:
     """Adapts the synchronous OutlookGraphClient to the async OutlookRetriever
-    interface expected by the worker, calling Microsoft Graph directly instead
-    of going through an MCP server."""
+    interface expected by the worker."""
 
     def __init__(self, graph_client: OutlookGraphClient) -> None:
         self.graph_client = graph_client

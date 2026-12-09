@@ -278,6 +278,22 @@ class GraphSession:
             next_link = payload.get("@odata.nextLink")
             url = next_link if isinstance(next_link, str) and next_link else None
 
+    def paginate_values(
+        self,
+        path_or_url: str,
+        *,
+        invalid_response: str,
+        operation: str = "Microsoft Graph request",
+        params: Mapping[str, str] | None = None,
+    ) -> Iterator[list[Any]]:
+        """Yield each page's ``value`` list; a page without one raises
+        ``error_class(invalid_response)``."""
+        for payload in self.paginate(path_or_url, operation=operation, params=params):
+            page = payload.get("value", [])
+            if not isinstance(page, list):
+                raise self.error_class(invalid_response)
+            yield page
+
     def download(
         self,
         path_or_url: str,

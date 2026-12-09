@@ -141,8 +141,9 @@ class OutlookGraphClient:
         # limit is the page size; every page is followed (up to a safety cap)
         # so the oldest waiting emails are not left behind the newest page.
         messages: list[dict[str, Any]] = []
-        for payload in self.session.paginate(
+        for page in self.session.paginate_values(
             f"/users/{quote(self.settings.mailbox, safe='')}/mailFolders('inbox')/messages",
+            invalid_response="Graph returned an invalid messages response.",
             params={
                 "$top": str(limit),
                 "$select": (
@@ -153,9 +154,6 @@ class OutlookGraphClient:
                 "$orderby": "receivedDateTime desc",
             },
         ):
-            page = payload.get("value", [])
-            if not isinstance(page, list):
-                raise OutlookGraphError("Graph returned an invalid messages response.")
             messages.extend(page)
             if len(messages) >= MAX_LISTED_EMAILS:
                 logger.warning(
@@ -166,7 +164,7 @@ class OutlookGraphClient:
         return messages
 
     def get_invoice_email(self, message_id: str) -> dict[str, Any]:
-        response = self._get(
+        message = self.session.get_json(
             (
                 f"/users/{quote(self.settings.mailbox, safe='')}/messages/"
                 f"{quote(message_id, safe='')}"
@@ -178,20 +176,18 @@ class OutlookGraphClient:
                 )
             },
         )
-        message = response.json()
         if not isinstance(message, dict) or not message.get("id"):
             raise OutlookGraphError("Graph returned an invalid message response.")
         return message
 
     def list_invoice_attachments(self, message_id: str) -> list[dict[str, Any]]:
-        response = self._get(
+        attachments = self.session.get_json(
             (
                 f"/users/{quote(self.settings.mailbox, safe='')}/messages/"
                 f"{quote(message_id, safe='')}/attachments"
             ),
             params={"$select": "id,name,contentType,size,isInline"},
-        )
-        attachments = response.json().get("value", [])
+        ).get("value", [])
         if not isinstance(attachments, list):
             raise OutlookGraphError("Graph returned an invalid attachments response.")
 
@@ -205,7 +201,7 @@ class OutlookGraphClient:
         ]
 
     def list_pdf_attachments(self, message_id: str) -> list[dict[str, Any]]:
-        """Return the legacy PDF-only subset of supported attachments."""
+        """Return only the PDF attachments (used by scripts/sort_mailbox_pdfs.py)."""
         return [
             attachment
             for attachment in self.list_invoice_attachments(message_id)
@@ -265,12 +261,17 @@ class OutlookGraphClient:
         temp_name = f"{uuid.uuid4().hex}-{safe_source_name}"
         folder = self.settings.excel_conversion_folder.strip().strip("/")
         remote_path = f"{folder}/{temp_name}" if folder else temp_name
-        uploaded = self._put_graph_content(
+        # The temporary workbook has a unique name, so a retried PUT simply
+        # rewrites the same file.
+        uploaded = self.session.request(
+            "PUT",
             (
                 f"/drives/{quote(drive_id, safe='')}/root:/"
                 f"{quote(remote_path, safe='/')}:/content"
             ),
-            source_content,
+            content=source_content,
+            headers={"Content-Type": "application/octet-stream"},
+            idempotent=True,
         ).json()
         item_id = uploaded.get("id")
         if not isinstance(item_id, str) or not item_id:
@@ -301,9 +302,11 @@ class OutlookGraphClient:
             conversion_error = error
 
         try:
-            self._delete_graph_item(
+            self.session.request(
+                "DELETE",
                 f"/drives/{quote(drive_id, safe='')}/items/"
-                f"{quote(item_id, safe='')}"
+                f"{quote(item_id, safe='')}",
+                ok_on_retry_statuses={404},
             )
         except Exception as cleanup_error:
             if conversion_error is not None:
@@ -349,17 +352,17 @@ class OutlookGraphClient:
             payload["lifecycleNotificationUrl"] = lifecycle_notification_url
         # Not retried on 5xx/timeouts: a lost success would create a second
         # subscription.
-        return self._send_json(
-            "POST", "/subscriptions", payload, idempotent=False
+        return self.session.request(
+            "POST", "/subscriptions", json=payload, idempotent=False
         ).json()
 
     def renew_subscription(self, subscription_id: str) -> dict[str, Any]:
         if not subscription_id.strip():
             raise OutlookConfigurationError("A subscription ID is required.")
-        return self._send_json(
+        return self.session.request(
             "PATCH",
             f"/subscriptions/{quote(subscription_id, safe='')}",
-            {"expirationDateTime": self._subscription_expiration()},
+            json={"expirationDateTime": self._subscription_expiration()},
             idempotent=True,
         ).json()
 
@@ -369,39 +372,6 @@ class OutlookGraphClient:
             f"{quote(message_id, safe='')}/attachments/"
             f"{quote(attachment_id, safe='')}/$value"
         )
-
-    def _get(
-        self, path: str, *, params: dict[str, str] | None = None
-    ) -> httpx.Response:
-        return self.session.request("GET", path, params=params)
-
-    def _send_json(
-        self,
-        method: str,
-        path: str,
-        payload: dict[str, Any],
-        *,
-        idempotent: bool = False,
-    ) -> httpx.Response:
-        return self.session.request(
-            method, path, json=payload, idempotent=idempotent
-        )
-
-    def _put_graph_content(
-        self, path: str, content: bytes
-    ) -> httpx.Response:
-        # Only used for the uniquely named temporary workbook, so a retried
-        # PUT simply rewrites the same file.
-        return self.session.request(
-            "PUT",
-            path,
-            content=content,
-            headers={"Content-Type": "application/octet-stream"},
-            idempotent=True,
-        )
-
-    def _delete_graph_item(self, path: str) -> None:
-        self.session.request("DELETE", path, ok_on_retry_statuses={404})
 
     @staticmethod
     def _validate_subscription_values(

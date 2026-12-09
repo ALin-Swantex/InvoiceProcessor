@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from pathlib import Path
 
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
@@ -8,6 +9,15 @@ from pypdf.errors import PdfReadError
 
 class InvalidPdfError(ValueError):
     pass
+
+
+def pdf_text(source: bytes | Path) -> str:
+    """The PDF's text layer, or "" when it cannot be read."""
+    try:
+        reader = PdfReader(BytesIO(source) if isinstance(source, bytes) else source)
+        return "\n".join(page.extract_text() or "" for page in reader.pages)
+    except Exception:
+        return ""
 
 
 def validate_pdf(content: bytes) -> None:

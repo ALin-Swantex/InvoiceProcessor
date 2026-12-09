@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Iterator
 
 from openpyxl import load_workbook
 
@@ -151,6 +151,36 @@ def _split_names(raw: str) -> list[str]:
     return [part.strip() for part in text.split(",") if part.strip()]
 
 
+def _supplier_sheet(
+    source: Path | BinaryIO,
+) -> tuple[dict[str, int], Iterator[tuple[object, ...]]] | None:
+    """The header mapping and remaining rows of the active sheet, or None
+    when the sheet is empty."""
+    sheet = load_workbook(source, data_only=True, read_only=True).active
+    rows = sheet.iter_rows(values_only=True)
+    try:
+        header_row = next(rows)
+    except StopIteration:
+        return None
+    mapping = _map_headers(header_row)
+    if "supplier" not in mapping:
+        raise ValueError(
+            "The spreadsheet must have a supplier column (for example "
+            "'Supplier' or 'Trading Partner Name')."
+        )
+    return mapping, rows
+
+
+def _supplier_lookup(supplier_store: SupplierStore) -> dict[str, SupplierProfile]:
+    """Every supplier name and alias (casefolded) mapped to its profile."""
+    lookup: dict[str, SupplierProfile] = {}
+    for profile in supplier_store.list():
+        lookup[profile.name.strip().casefold()] = profile
+        for alias in profile.aliases:
+            lookup[alias.strip().casefold()] = profile
+    return lookup
+
+
 def find_existing_supplier_imports(
     source: Path | BinaryIO,
     *,
@@ -161,25 +191,11 @@ def find_existing_supplier_imports(
     This is intentionally read-only so the API can request confirmation
     before any imported configuration is changed.
     """
-    workbook = load_workbook(source, data_only=True, read_only=True)
-    sheet = workbook.active
-    rows_iter = sheet.iter_rows(values_only=True)
-    try:
-        header_row = next(rows_iter)
-    except StopIteration:
+    sheet = _supplier_sheet(source)
+    if sheet is None:
         return []
-    mapping = _map_headers(header_row)
-    if "supplier" not in mapping:
-        raise ValueError(
-            "The spreadsheet must have a supplier column (for example "
-            "'Supplier' or 'Trading Partner Name')."
-        )
-
-    supplier_lookup: dict[str, SupplierProfile] = {}
-    for profile in supplier_store.list():
-        supplier_lookup[profile.name.strip().casefold()] = profile
-        for alias in profile.aliases:
-            supplier_lookup[alias.strip().casefold()] = profile
+    mapping, rows_iter = sheet
+    supplier_lookup = _supplier_lookup(supplier_store)
 
     duplicates: dict[str, dict[str, object]] = {}
     for row_number, row in enumerate(rows_iter, start=2):
@@ -225,31 +241,16 @@ def import_supplier_workbook(
     supplier_terms_store: SupplierTermsStore,
     default_company: str | None = None,
 ) -> ImportSummary:
-    workbook = load_workbook(source, data_only=True, read_only=True)
-    sheet = workbook.active
-
-    rows_iter = sheet.iter_rows(values_only=True)
-    try:
-        header_row = next(rows_iter)
-    except StopIteration:
+    sheet = _supplier_sheet(source)
+    if sheet is None:
         return ImportSummary()
-    mapping = _map_headers(header_row)
-
-    if "supplier" not in mapping:
-        raise ValueError(
-            "The spreadsheet must have a supplier column (for example "
-            "'Supplier' or 'Trading Partner Name')."
-        )
+    mapping, rows_iter = sheet
     selected_company = (default_company or "").strip()
     if selected_company and company_store.get(selected_company) is None:
         raise ValueError(f"Selected company '{selected_company}' was not found.")
     bulk_writer = getattr(supplier_store, "bulk_import_master_data", None)
     use_bulk_writer = callable(bulk_writer) and bool(selected_company)
-    supplier_lookup: dict[str, SupplierProfile] = {}
-    for profile in supplier_store.list():
-        supplier_lookup[profile.name.strip().casefold()] = profile
-        for alias in profile.aliases:
-            supplier_lookup[alias.strip().casefold()] = profile
+    supplier_lookup = _supplier_lookup(supplier_store)
     approval_lookup = {
         (entry.company.strip().casefold(), entry.supplier.strip().casefold()): entry
         for entry in approval_matrix_store.list()

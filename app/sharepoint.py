@@ -5,14 +5,14 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from threading import Lock
 from time import monotonic
-from typing import Any, Callable, Iterator
+from typing import Any, Callable
 from urllib.parse import quote
 
 import httpx
 
 from app.graph_http import GRAPH_BASE_URL, GraphSession
 from app.outlook_graph import OutlookSettings, default_token_provider
-from app.company_folders import FLAGGED_INVOICES_FOLDER
+from app.company_folders import FLAGGED_INVOICES_FOLDER, INCOMING_INVOICES_FOLDER
 
 
 
@@ -93,12 +93,23 @@ class SharePointClient:
 
         Returns the Graph DriveItem for the uploaded file.
         """
-        return self._upload(
-            self.settings.incoming_folder,
-            filename,
-            content,
-            conflict_behavior=conflict_behavior,
+        if conflict_behavior not in {"fail", "replace", "rename"}:
+            raise ValueError("Unsupported SharePoint upload conflict behavior.")
+        folder = quote(str(PurePosixPath(self.settings.incoming_folder)), safe="/")
+        url = f"{self._drive_url}/root:/{folder}/{quote(filename, safe='')}:/content"
+        # A PUT to a fixed path that replaces (or fails on conflict) is safe to
+        # retry. With "rename", a retry after a lost success would create a
+        # second "name 1.pdf" copy, so only throttling/connect errors retry.
+        response = self.session.request(
+            "PUT",
+            url,
+            operation="SharePoint upload",
+            params={"@microsoft.graph.conflictBehavior": conflict_behavior},
+            content=content,
+            headers={"Content-Type": "application/pdf"},
+            idempotent=conflict_behavior in {"replace", "fail"},
         )
+        return response.json()
 
     def list_incoming_pdfs(self) -> list[dict[str, Any]]:
         """Return PDFs currently waiting in the configured Incoming folder."""
@@ -109,14 +120,12 @@ class SharePointClient:
             "$top": "200",
         }
         items: list[dict[str, Any]] = []
-        for payload in self.session.paginate(
-            url, params=params, operation="SharePoint Incoming listing"
+        for page in self.session.paginate_values(
+            url,
+            params=params,
+            operation="SharePoint Incoming listing",
+            invalid_response="SharePoint returned an invalid Incoming folder response.",
         ):
-            page = payload.get("value", [])
-            if not isinstance(page, list):
-                raise SharePointError(
-                    "SharePoint returned an invalid Incoming folder response."
-                )
             items.extend(
                 item
                 for item in page
@@ -164,7 +173,9 @@ class SharePointClient:
             "name": destination_filename,
         }
         # Setting the same parent and name twice is harmless, so retry it.
-        response = self._send_json("PATCH", url, payload, idempotent=True)
+        response = self.session.request(
+            "PATCH", url, operation="SharePoint request", json=payload, idempotent=True
+        )
         with self._cache_lock:
             self._statement_library_cache.clear()
         return response.json()
@@ -186,8 +197,9 @@ class SharePointClient:
                 return list(cached[1])
 
         paths: set[str] = set()
-        for page in self._delta_pages(
-            {"$top": "200"},
+        for page in self.session.paginate_values(
+            f"{self._drive_url}/root/delta",
+            params={"$top": "200"},
             operation="SharePoint folder inventory",
             invalid_response="SharePoint returned an invalid folder inventory response.",
         ):
@@ -235,8 +247,9 @@ class SharePointClient:
             "$select": "id,name,size,file,folder,webUrl,createdDateTime,lastModifiedDateTime,parentReference,deleted",
             "$top": "200",
         }
-        for page in self._delta_pages(
-            params,
+        for page in self.session.paginate_values(
+            f"{self._drive_url}/root/delta",
+            params=params,
             operation="SharePoint statement library listing",
             invalid_response="SharePoint returned an invalid statement library response.",
         ):
@@ -293,22 +306,6 @@ class SharePointClient:
     def _item_url(self, item_id: str) -> str:
         return f"{self._drive_url}/items/{quote(item_id, safe='')}"
 
-    def _delta_pages(
-        self,
-        params: dict[str, str],
-        *,
-        operation: str,
-        invalid_response: str,
-    ) -> Iterator[list[Any]]:
-        """Yield each page of the drive-wide delta listing."""
-        for payload in self.session.paginate(
-            f"{self._drive_url}/root/delta", params=params, operation=operation
-        ):
-            page = payload.get("value", [])
-            if not isinstance(page, list):
-                raise SharePointError(invalid_response)
-            yield page
-
     @staticmethod
     def _drive_path(item: dict[str, Any]) -> str | None:
         """The item's path relative to the drive root, when Graph reports one."""
@@ -321,36 +318,6 @@ class SharePointClient:
             return None
         relative_parent = parent_path.partition("/root:")[2].strip("/")
         return str(PurePosixPath(relative_parent) / name)
-
-    def _upload(
-        self,
-        folder_path: str,
-        filename: str,
-        content: bytes,
-        *,
-        conflict_behavior: str = "rename",
-    ) -> dict[str, Any]:
-        if conflict_behavior not in {"fail", "replace", "rename"}:
-            raise ValueError("Unsupported SharePoint upload conflict behavior.")
-        safe_folder = str(PurePosixPath(folder_path))
-        safe_filename = quote(filename, safe="")
-        url = (
-            f"{self._drive_url}/root:/{quote(safe_folder, safe='/')}/"
-            f"{safe_filename}:/content"
-        )
-        # A PUT to a fixed path that replaces (or fails on conflict) is safe to
-        # retry. With "rename", a retry after a lost success would create a
-        # second "name 1.pdf" copy, so only throttling/connect errors retry.
-        response = self.session.request(
-            "PUT",
-            url,
-            operation="SharePoint upload",
-            params={"@microsoft.graph.conflictBehavior": conflict_behavior},
-            content=content,
-            headers={"Content-Type": "application/pdf"},
-            idempotent=conflict_behavior in {"replace", "fail"},
-        )
-        return response.json()
 
     def _ensure_folder(self, folder_path: str) -> str:
         """Return the DriveItem ID for folder_path, creating intermediate
@@ -433,16 +400,12 @@ class SharePointClient:
         return str(created.json()["id"])
 
     def _find_child_folder(self, children_url: str, name: str) -> str | None:
-        for payload in self.session.paginate(
+        for items in self.session.paginate_values(
             children_url,
             params={"$select": "id,name,folder", "$top": "200"},
             operation="SharePoint folder lookup",
+            invalid_response="SharePoint returned an invalid folder lookup response.",
         ):
-            items = payload.get("value", [])
-            if not isinstance(items, list):
-                raise SharePointError(
-                    "SharePoint returned an invalid folder lookup response."
-                )
             for item in items:
                 if (
                     isinstance(item, dict)
@@ -452,28 +415,13 @@ class SharePointClient:
                     return str(item["id"])
         return None
 
-    def _send_json(
-        self,
-        method: str,
-        url: str,
-        payload: dict[str, Any],
-        *,
-        idempotent: bool = False,
-    ) -> httpx.Response:
-        return self.session.request(
-            method,
-            url,
-            operation="SharePoint request",
-            json=payload,
-            idempotent=idempotent,
-        )
 
 def sharepoint_settings_from_environment() -> SharePointSettings:
     return SharePointSettings(
         site_id=os.environ.get("SHAREPOINT_SITE_ID", ""),
         drive_id=os.environ.get("SHAREPOINT_DRIVE_ID", ""),
         incoming_folder=os.environ.get(
-            "SHAREPOINT_INCOMING_FOLDER", "Invoices/Incoming Invoices"
+            "SHAREPOINT_INCOMING_FOLDER", INCOMING_INVOICES_FOLDER
         ),
         flagged_folder=os.environ.get(
             "SHAREPOINT_FLAGGED_FOLDER", FLAGGED_INVOICES_FOLDER

@@ -32,7 +32,6 @@ _CLOUD_ENVIRONMENT_PREFIXES = (
     "EXCEL_CONVERSION_",
     "AZURE_",
     "SAGE_",
-    "OUTLOOK_MCP_",
     "ANTHROPIC_",
     "EXTRACTION_",
     "OPENAI_",
