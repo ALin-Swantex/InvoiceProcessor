@@ -1,36 +1,30 @@
 from __future__ import annotations
 
 import json
-from typing import Iterable
 
 from app.approval_matrix import (
     ALL_COMPANIES,
     ApprovalMatrixEntry,
     Approver,
+    find_exact_entry,
 )
-from app.companies import CompanyProfile
-from app.company_folders import CompanyFolderStructure
+from app.companies import CompanyProfile, new_company_profile
+from app.config_db import match_named
 from app.invoice_number_validation import validate_invoice_number_pattern
 from app.postgres_settings import (
-    ConnectionFactory,
     PostgresSettings,
+    PostgresStore,
     postgres_connection_factory,
 )
-from app.supplier_terms import SupplierTerms
-from app.suppliers import SupplierProfile, _normalize_aliases
+from app.supplier_terms import SupplierTerms, terms_for_supplier
+from app.suppliers import (
+    SupplierProfile,
+    _normalize_aliases,
+    ensure_identifiers_available,
+)
 
 
-class _PostgresStore:
-    def __init__(
-        self,
-        settings: PostgresSettings | None = None,
-        *,
-        connection_factory: ConnectionFactory | None = None,
-    ) -> None:
-        self._connection_factory = connection_factory or postgres_connection_factory(
-            settings
-        )
-
+class _PostgresStore(PostgresStore):
     # Set by stores that delete rows by a WHERE clause.
     _table: str
 
@@ -58,7 +52,7 @@ class PostgresCompanyStore(_PostgresStore):
         return [_company(row) for row in rows]
 
     def get(self, name: str) -> CompanyProfile | None:
-        return _match_named(self.list(), name)
+        return match_named(self.list(), name)
 
     def create(
         self,
@@ -71,16 +65,10 @@ class PostgresCompanyStore(_PostgresStore):
         vat_number: str | None = None,
         address: str | None = None,
     ) -> CompanyProfile:
-        root = sharepoint_root_folder or company_folder
-        if not root:
-            raise ValueError("A SharePoint company root folder is required.")
-        structure = CompanyFolderStructure.from_root(root)
-        profile = CompanyProfile(
-            name=name,
-            sharepoint_root_folder=structure.root,
-            company_folder=structure.nominal_invoices,
-            po_matching_folder=structure.po_match,
-            aliases=tuple(aliases or []),
+        profile = new_company_profile(
+            name,
+            sharepoint_root_folder or company_folder,
+            aliases=aliases,
             vat_number=vat_number,
             address=address,
         )
@@ -184,7 +172,7 @@ class PostgresSupplierStore(_PostgresStore):
         return [_supplier(row) for row in rows]
 
     def get(self, name: str) -> SupplierProfile | None:
-        return _match_named(self.list(), name)
+        return match_named(self.list(), name)
 
     def create(
         self,
@@ -197,7 +185,7 @@ class PostgresSupplierStore(_PostgresStore):
     ) -> SupplierProfile:
         normalized_name = name.strip()
         normalized_aliases = _normalize_aliases(aliases or [])
-        self._ensure_identifiers_available(normalized_name, normalized_aliases)
+        ensure_identifiers_available(self.list(), normalized_name, normalized_aliases)
         profile = SupplierProfile(
             name=normalized_name,
             aliases=normalized_aliases,
@@ -248,8 +236,8 @@ class PostgresSupplierStore(_PostgresStore):
             raise ValueError(f"Unknown supplier fields: {', '.join(sorted(unknown))}.")
         if "aliases" in fields and isinstance(fields["aliases"], (list, tuple)):
             aliases = _normalize_aliases(fields["aliases"])
-            self._ensure_identifiers_available(
-                existing.name, aliases, excluding_name=existing.name
+            ensure_identifiers_available(
+                self.list(), existing.name, aliases, excluding_name=existing.name
             )
             fields["aliases"] = ",".join(aliases)
         if "invoice_number_pattern" in fields:
@@ -470,30 +458,6 @@ class PostgresSupplierStore(_PostgresStore):
                         ]),),
                     )
 
-    def _ensure_identifiers_available(
-        self,
-        name: str,
-        aliases: tuple[str, ...],
-        *,
-        excluding_name: str | None = None,
-    ) -> None:
-        if not name:
-            raise ValueError("A supplier name is required.")
-        excluded_key = excluding_name.strip().casefold() if excluding_name else None
-        requested = {name.casefold(), *(alias.casefold() for alias in aliases)}
-        for profile in self.list():
-            if profile.name.strip().casefold() == excluded_key:
-                continue
-            existing = {
-                profile.name.strip().casefold(),
-                *(alias.strip().casefold() for alias in profile.aliases),
-            }
-            if requested & existing:
-                raise ValueError(
-                    "Supplier names and aliases must be unique regardless of "
-                    "capitalisation."
-                )
-
 
 class PostgresApprovalMatrixStore(_PostgresStore):
     _table = "approval_matrix"
@@ -517,17 +481,7 @@ class PostgresApprovalMatrixStore(_PostgresStore):
         return exact or self.find_exact(ALL_COMPANIES, supplier)
 
     def find_exact(self, company: str, supplier: str) -> ApprovalMatrixEntry | None:
-        company_key = company.strip().casefold()
-        supplier_key = supplier.strip().casefold()
-        return next(
-            (
-                entry
-                for entry in self.list()
-                if entry.company.strip().casefold() == company_key
-                and entry.supplier.strip().casefold() == supplier_key
-            ),
-            None,
-        )
+        return find_exact_entry(self.list(), company, supplier)
 
     def create(self, **fields: object) -> ApprovalMatrixEntry:
         try:
@@ -661,19 +615,7 @@ class PostgresSupplierTermsStore(_PostgresStore):
         return values[0] if values else None
 
     def list_for_supplier(self, company: str, supplier: str) -> list[SupplierTerms]:
-        company_key = company.strip().casefold()
-        supplier_key = supplier.strip().casefold()
-        matches = [
-            terms
-            for terms in self.list()
-            if terms.supplier.strip().casefold() == supplier_key
-            and terms.company.strip().casefold() in (company_key, ALL_COMPANIES)
-        ]
-        specific = [
-            terms for terms in matches
-            if terms.company.strip().casefold() == company_key
-        ]
-        return specific or [terms for terms in matches if terms.company == ALL_COMPANIES]
+        return terms_for_supplier(self.list(), company, supplier)
 
     def upsert(self, **fields: object) -> SupplierTerms:
         company = str(fields["company"])
@@ -846,18 +788,6 @@ def postgres_config_stores(
         PostgresSupplierTermsStore(connection_factory=factory),
         PostgresProcessConfigurationStore(connection_factory=factory),
     )
-
-
-def _match_named(
-    profiles: Iterable[CompanyProfile] | Iterable[SupplierProfile], name: str
-) -> CompanyProfile | SupplierProfile | None:
-    key = name.strip().casefold()
-    for profile in profiles:
-        if profile.name.strip().casefold() == key:
-            return profile
-        if any(alias.strip().casefold() == key for alias in profile.aliases):
-            return profile
-    return None
 
 
 def _company(row: dict[str, object]) -> CompanyProfile:

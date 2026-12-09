@@ -95,14 +95,6 @@ if not logger.handlers:
     logger.addHandler(_handler)
 
 
-def _build_invoice_store_from_environment(invoice_db_path: Path) -> InvoiceStore:
-    """Build the application's authoritative PostgreSQL invoice store."""
-    del invoice_db_path
-    from app.postgres_invoices import create_postgres_invoice_store
-
-    return create_postgres_invoice_store()  # type: ignore[return-value]
-
-
 DATABASE_UNAVAILABLE_MESSAGE = (
     "The database is unreachable. Check the network or VPN connection and the "
     "AZURE_POSTGRES_* settings, then try again."
@@ -186,28 +178,20 @@ def create_app(
         "INVOICE_DB_PATH", "runtime_data/invoices.db"
     )
     invoice_store_backend = "postgres" if invoice_store is None else "injected"
-    app.state.invoice_store = invoice_store or _build_invoice_store_from_environment(
-        invoice_db_path
-    )
+    if invoice_store is not None:
+        app.state.invoice_store = invoice_store
+    else:
+        from app.postgres_invoices import create_postgres_invoice_store
+
+        app.state.invoice_store = create_postgres_invoice_store()
     app.state.webhook_client_state = (
         webhook_client_state
         if webhook_client_state is not None
         else os.environ.get("OUTLOOK_WEBHOOK_CLIENT_STATE", "")
     )
     app.state.sharepoint_client = sharepoint_client
-    # The IRJ generator must share a database with whichever invoice_store is
-    # actually in use (see app/irj.py docstring) so IRJ numbering and invoice
-    # records stay in the same file. Previously this always fell back to
-    # invoice_db_path (the env-derived default), completely ignoring a custom
-    # invoice_store passed in by a caller -- e.g. every pytest run injected an
-    # isolated tmp_path InvoiceStore but the IRJ generator (and, via the same
-    # bug, the activity feed below) still silently pointed at the real
-    # runtime_data/invoices.db and runtime_data/activity_feed.db. That meant
-    # every test run permanently bumped the *production* IRJ sequence and
-    # wrote fabricated "approval_pending" / "approved" / "paid" / "reconciled"
-    # activity events into the *live* Activity Feed the user actually
-    # watches in the app -- making genuinely still-pending invoices look like
-    # they had skipped approvers and gone straight to Approved.
+    # With an injected (SQLite) invoice store, the IRJ generator shares its
+    # database file, so tests never touch the default runtime_data files.
     irj_db_path = getattr(app.state.invoice_store, "database_path", invoice_db_path)
     if irj_generator is not None:
         app.state.irj_generator = irj_generator

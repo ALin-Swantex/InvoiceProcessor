@@ -5,19 +5,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.outlook_notifications import DEFAULT_MAX_ATTEMPTS, QueuedNotification
-from app.postgres_settings import ConnectionFactory, PostgresSettings, postgres_connection_factory
+from app.postgres_settings import PostgresStore
 
 
-class PostgresOutlookNotificationStore:
+class PostgresOutlookNotificationStore(PostgresStore):
     """PostgreSQL-backed Outlook queue with atomic worker claiming."""
-
-    def __init__(
-        self,
-        settings: PostgresSettings | None = None,
-        *,
-        connection_factory: ConnectionFactory | None = None,
-    ) -> None:
-        self._connection_factory = connection_factory or postgres_connection_factory(settings)
 
     def enqueue(
         self,

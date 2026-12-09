@@ -6,19 +6,11 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from app.auth import ALL_ROLES, SESSION_LIFETIME, AuthError, User
-from app.postgres_settings import ConnectionFactory, PostgresSettings, postgres_connection_factory
+from app.postgres_settings import PostgresStore
 
 
-class PostgresAuthStore:
+class PostgresAuthStore(PostgresStore):
     """PostgreSQL sessions and OAuth state for the web application."""
-
-    def __init__(
-        self,
-        settings: PostgresSettings | None = None,
-        *,
-        connection_factory: ConnectionFactory | None = None,
-    ) -> None:
-        self._connection_factory = connection_factory or postgres_connection_factory(settings)
 
     def create_federated_session(self, user: User) -> str:
         if user.role not in ALL_ROLES:

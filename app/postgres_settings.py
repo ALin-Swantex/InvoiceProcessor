@@ -113,20 +113,7 @@ class PostgresSettings:
         password = self.password
         if password is None:
             if credential is None:
-                tenant_id = os.environ.get("GRAPH_TENANT_ID", "").strip()
-                client_id = os.environ.get("GRAPH_CLIENT_ID", "").strip()
-                client_secret = os.environ.get(
-                    "GRAPH_CLIENT_SECRET", ""
-                ).strip()
-                supplied = (tenant_id, client_id, client_secret)
-                if any(supplied) and not all(supplied):
-                    raise ValueError(
-                        "The Invoice MCP tenant ID, client ID, and client secret "
-                        "must all be configured for PostgreSQL authentication."
-                    )
-                credential = _default_credential(
-                    tenant_id, client_id, client_secret
-                )
+                credential = _default_credential(*_entra_app_credentials())
             password = credential.get_token(AAD_SCOPE).token  # type: ignore[attr-defined]
         kwargs: dict[str, object] = {
             "host": self.host,
@@ -144,6 +131,21 @@ class PostgresSettings:
                 certifi = importlib.import_module("certifi")
                 kwargs["sslrootcert"] = certifi.where()
         return kwargs
+
+
+def _entra_app_credentials() -> tuple[str, str, str]:
+    """The GRAPH_* tenant ID, client ID and client secret: all three, or
+    none for the default Azure credential."""
+    supplied = tuple(
+        os.environ.get(name, "").strip()
+        for name in ("GRAPH_TENANT_ID", "GRAPH_CLIENT_ID", "GRAPH_CLIENT_SECRET")
+    )
+    if any(supplied) and not all(supplied):
+        raise ValueError(
+            "The Invoice MCP tenant ID, client ID, and client secret "
+            "must all be configured for PostgreSQL authentication."
+        )
+    return supplied  # type: ignore[return-value]
 
 
 @lru_cache(maxsize=4)
@@ -177,29 +179,32 @@ def postgres_connection_factory(
     pool_settings = (
         _pool_size("POSTGRES_POOL_MIN_SIZE", 1, allow_zero=True),
         _pool_size("POSTGRES_POOL_MAX_SIZE", 10),
-        _pool_timeout(),
-        _pool_max_idle(),
+        _pool_seconds("POSTGRES_POOL_TIMEOUT_SECONDS", 30),
+        _pool_seconds("POSTGRES_POOL_MAX_IDLE_SECONDS", 300),
     )
     if resolved.password is not None:
         pool = _postgres_pool(resolved, *pool_settings)
     else:
-        tenant_id = os.environ.get("GRAPH_TENANT_ID", "").strip()
-        client_id = os.environ.get("GRAPH_CLIENT_ID", "").strip()
-        client_secret = os.environ.get("GRAPH_CLIENT_SECRET", "").strip()
-        supplied = (tenant_id, client_id, client_secret)
-        if any(supplied) and not all(supplied):
-            raise ValueError(
-                "The Invoice MCP tenant ID, client ID, and client secret "
-                "must all be configured for PostgreSQL authentication."
-            )
         pool = _entra_postgres_pool(
-            resolved,
-            tenant_id,
-            client_id,
-            client_secret,
-            *pool_settings,
+            resolved, *_entra_app_credentials(), *pool_settings
         )
     return pool.connection  # type: ignore[no-any-return]
+
+
+class PostgresStore:
+    """Base of the PostgreSQL stores: they connect through
+    ``connection_factory`` (tests pass a fake) or a pool built from
+    ``settings`` (by default, the environment)."""
+
+    def __init__(
+        self,
+        settings: PostgresSettings | None = None,
+        *,
+        connection_factory: ConnectionFactory | None = None,
+    ) -> None:
+        self._connection_factory = connection_factory or postgres_connection_factory(
+            settings
+        )
 
 
 @lru_cache(maxsize=4)
@@ -300,29 +305,11 @@ def _pool_size(name: str, default: int, *, allow_zero: bool = False) -> int:
     return value
 
 
-def _pool_timeout() -> float:
+def _pool_seconds(name: str, default: int) -> float:
     try:
-        value = float(os.environ.get("POSTGRES_POOL_TIMEOUT_SECONDS", "30"))
+        value = float(os.environ.get(name, str(default)))
     except ValueError as error:
-        raise ValueError(
-            "POSTGRES_POOL_TIMEOUT_SECONDS must be a number."
-        ) from error
+        raise ValueError(f"{name} must be a number.") from error
     if value <= 0:
-        raise ValueError(
-            "POSTGRES_POOL_TIMEOUT_SECONDS must be greater than zero."
-        )
-    return value
-
-
-def _pool_max_idle() -> float:
-    try:
-        value = float(os.environ.get("POSTGRES_POOL_MAX_IDLE_SECONDS", "300"))
-    except ValueError as error:
-        raise ValueError(
-            "POSTGRES_POOL_MAX_IDLE_SECONDS must be a number."
-        ) from error
-    if value <= 0:
-        raise ValueError(
-            "POSTGRES_POOL_MAX_IDLE_SECONDS must be greater than zero."
-        )
+        raise ValueError(f"{name} must be greater than zero.")
     return value

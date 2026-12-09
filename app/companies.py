@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.company_folders import CompanyFolderStructure
-from app.config_db import connect
+from app.config_db import connect, match_named
 
 
 # ---------------------------------------------------------------------------
@@ -74,13 +74,7 @@ class CompanyStore:
 
     def get(self, name: str) -> CompanyProfile | None:
         """Match on canonical name or any configured alias, case-insensitively."""
-        key = name.strip().casefold()
-        for profile in self.list():
-            if profile.name.strip().casefold() == key:
-                return profile
-            if any(alias.strip().casefold() == key for alias in profile.aliases):
-                return profile
-        return None
+        return match_named(self.list(), name)
 
     def create(
         self,
@@ -93,16 +87,10 @@ class CompanyStore:
         vat_number: str | None = None,
         address: str | None = None,
     ) -> CompanyProfile:
-        root = sharepoint_root_folder or company_folder
-        if not root:
-            raise ValueError("A SharePoint company root folder is required.")
-        structure = CompanyFolderStructure.from_root(root)
-        profile = CompanyProfile(
-            name=name,
-            sharepoint_root_folder=structure.root,
-            company_folder=structure.nominal_invoices,
-            po_matching_folder=structure.po_match,
-            aliases=tuple(aliases or []),
+        profile = new_company_profile(
+            name,
+            sharepoint_root_folder or company_folder,
+            aliases=aliases,
             vat_number=vat_number,
             address=address,
         )
@@ -177,6 +165,30 @@ class CompanyStore:
 
     def _connect(self) -> sqlite3.Connection:
         return connect(self.database_path)
+
+
+def new_company_profile(
+    name: str,
+    root: str | None,
+    *,
+    aliases: list[str] | None,
+    vat_number: str | None,
+    address: str | None,
+) -> CompanyProfile:
+    """A new company filed under the SharePoint folder structure at ``root``
+    (its nominal and PO Match folders follow from it)."""
+    if not root:
+        raise ValueError("A SharePoint company root folder is required.")
+    structure = CompanyFolderStructure.from_root(root)
+    return CompanyProfile(
+        name=name,
+        sharepoint_root_folder=structure.root,
+        company_folder=structure.nominal_invoices,
+        po_matching_folder=structure.po_match,
+        aliases=tuple(aliases or []),
+        vat_number=vat_number,
+        address=address,
+    )
 
 
 def _row_to_profile(row: sqlite3.Row) -> CompanyProfile:

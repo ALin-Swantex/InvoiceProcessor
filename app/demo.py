@@ -288,7 +288,7 @@ def build_demo_app(data_dir: Path) -> FastAPI:
     companies = CompanyStore(data_dir / "config.db")
     suppliers = SupplierStore(data_dir / "config.db")
     matrix = ApprovalMatrixStore(data_dir / "config.db")
-    if not invoices.list_all():  # a reused --data-dir is not seeded twice
+    if not invoices.list(1):  # a reused --data-dir is not seeded twice
         seed_demo_data(
             data_dir,
             invoice_store=invoices,

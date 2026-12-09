@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from pathlib import Path
+from typing import Iterable, Protocol, TypeVar
 
 
 # ---------------------------------------------------------------------------
@@ -11,15 +12,30 @@ from pathlib import Path
 #
 # The specification requires these to be "easy for an authorised member of
 # staff to maintain... without having to change the underlying [workflow]
-# code. Storing them in SQLite behind a CRUD
-# API (see main.py's /api/admin/* endpoints, restricted to the admin role)
-# satisfies that requirement for the prototype.
-#
-# In a production Microsoft 365 deployment this module would instead read
-# and write a SharePoint List (e.g. "Companies", "Suppliers",
-# "Approval Matrix") through Microsoft Graph. The table shapes below intentionally mirror those list designs
-# so that swap is mostly a storage-layer change.
+# code", hence the admin CRUD API (app/routers/admin.py). This SQLite store is
+# for tests and demo mode; production uses PostgreSQL (app/postgres_config.py).
 # ---------------------------------------------------------------------------
+
+
+class _Named(Protocol):
+    name: str
+    aliases: tuple[str, ...]
+
+
+_NamedT = TypeVar("_NamedT", bound=_Named)
+
+
+def match_named(profiles: Iterable[_NamedT], name: str) -> _NamedT | None:
+    """The profile whose canonical name or any alias is ``name``,
+    case-insensitively. Shared by the SQLite and PostgreSQL company and
+    supplier stores."""
+    key = name.strip().casefold()
+    for profile in profiles:
+        if profile.name.strip().casefold() == key:
+            return profile
+        if any(alias.strip().casefold() == key for alias in profile.aliases):
+            return profile
+    return None
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS companies (

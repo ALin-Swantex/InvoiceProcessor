@@ -4,66 +4,10 @@ from datetime import datetime, timezone
 
 from app.activity_feed import EMAIL_CLAIM_STALE_SECONDS, ActivityEvent
 from app.irj import is_irj_number
-from app.postgres_settings import (
-    ConnectionFactory,
-    PostgresSettings,
-    postgres_connection_factory,
-)
+from app.postgres_settings import PostgresStore
 
 
-class PostgresIrjNumberGenerator:
-    def __init__(
-        self,
-        settings: PostgresSettings | None = None,
-        *,
-        connection_factory: ConnectionFactory | None = None,
-    ) -> None:
-        if connection_factory is None:
-            connection_factory = postgres_connection_factory(settings)
-        self._connection_factory = connection_factory
-
-    def generate(self, company: str | None = None) -> str:
-        if company is not None:
-            return self._generate_for_company(company)
-        with self._connection_factory() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    INSERT INTO irj_sequence (id, next_number)
-                    VALUES (1, 2)
-                    ON CONFLICT (id) DO UPDATE
-                    SET next_number = irj_sequence.next_number + 1
-                    RETURNING next_number - 1 AS number
-                    """
-                )
-                row = cursor.fetchone()
-        if row is None:
-            raise RuntimeError("PostgreSQL did not return an IRJ sequence number.")
-        number = int(row["number"])
-        if number > 999999:
-            raise RuntimeError("The six-digit IRJ number range is exhausted.")
-        return f"{number:06d}"
-
-    def reserve(self, irj_number: str, company: str | None = None) -> None:
-        if company is not None:
-            self._reserve_for_company(company, irj_number)
-            return
-        number = int(irj_number)
-        with self._connection_factory() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    INSERT INTO irj_sequence (id, next_number)
-                    VALUES (1, %s)
-                    ON CONFLICT (id) DO UPDATE
-                    SET next_number = GREATEST(
-                        irj_sequence.next_number,
-                        excluded.next_number
-                    )
-                    """,
-                    (number + 1,),
-                )
-
+class PostgresIrjNumberGenerator(PostgresStore):
     def current(self, company: str) -> str | None:
         with self._connection_factory() as connection:
             with connection.cursor() as cursor:
@@ -93,7 +37,7 @@ class PostgresIrjNumberGenerator:
                     (company.strip(), number + 1),
                 )
 
-    def _generate_for_company(self, company: str) -> str:
+    def generate(self, company: str) -> str:
         with self._connection_factory() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
@@ -116,23 +60,6 @@ class PostgresIrjNumberGenerator:
             )
         return f"{number:06d}"
 
-    def _reserve_for_company(self, company: str, irj_number: str) -> None:
-        number = self._validate_number(irj_number)
-        with self._connection_factory() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    INSERT INTO company_irj_sequences (company, next_number)
-                    VALUES (%s, %s)
-                    ON CONFLICT ((lower(company))) DO UPDATE
-                    SET next_number = GREATEST(
-                        company_irj_sequences.next_number,
-                        excluded.next_number
-                    )
-                    """,
-                    (company.strip(), number + 1),
-                )
-
     @staticmethod
     def _validate_number(irj_number: str) -> int:
         normalized = irj_number.strip()
@@ -149,17 +76,7 @@ class PostgresIrjNumberGenerator:
 ACTIVITY_COMMIT_GRACE_SECONDS = 2.0
 
 
-class PostgresActivityFeedStore:
-    def __init__(
-        self,
-        settings: PostgresSettings | None = None,
-        *,
-        connection_factory: ConnectionFactory | None = None,
-    ) -> None:
-        if connection_factory is None:
-            connection_factory = postgres_connection_factory(settings)
-        self._connection_factory = connection_factory
-
+class PostgresActivityFeedStore(PostgresStore):
     def add_event(
         self,
         *,

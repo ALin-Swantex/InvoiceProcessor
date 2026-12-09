@@ -3,18 +3,10 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from app.postgres_settings import ConnectionFactory, PostgresSettings, postgres_connection_factory
+from app.postgres_settings import PostgresStore
 
 
-class PostgresWorkerMonitor:
-    def __init__(
-        self,
-        settings: PostgresSettings | None = None,
-        *,
-        connection_factory: ConnectionFactory | None = None,
-    ) -> None:
-        self._connection_factory = connection_factory or postgres_connection_factory(settings)
-
+class PostgresWorkerMonitor(PostgresStore):
     def heartbeat(
         self,
         worker_name: str,

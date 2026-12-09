@@ -192,11 +192,6 @@ class InvoiceRecord:
     corrected_fields_json: str | None = None
 
 
-# Statuses where an invoice needs no further action. The work queues show every
-# invoice NOT in this set, plus only the most recent finished ones, so an old
-# invoice that is still waiting on someone never drops out of view.
-
-
 @dataclass(frozen=True)
 class MetricInvoice:
     """The few columns the Admin metrics need (not the full 80-column record)."""
@@ -324,13 +319,6 @@ class InvoiceStore:
             rows = connection.execute(
                 "SELECT * FROM invoices ORDER BY created_at DESC LIMIT ?",
                 (limit,),
-            ).fetchall()
-        return [InvoiceRecord(**dict(row)) for row in rows]
-
-    def list_all(self) -> list[InvoiceRecord]:
-        with self._connect() as connection:
-            rows = connection.execute(
-                "SELECT * FROM invoices ORDER BY created_at DESC"
             ).fetchall()
         return [InvoiceRecord(**dict(row)) for row in rows]
 

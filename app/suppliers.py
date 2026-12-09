@@ -4,7 +4,7 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.config_db import connect
+from app.config_db import connect, match_named
 from app.invoice_number_validation import validate_invoice_number_pattern
 
 
@@ -54,13 +54,7 @@ class SupplierStore:
         return [_row_to_profile(row) for row in rows]
 
     def get(self, name: str) -> SupplierProfile | None:
-        key = name.strip().casefold()
-        for profile in self.list():
-            if profile.name.strip().casefold() == key:
-                return profile
-            if any(alias.strip().casefold() == key for alias in profile.aliases):
-                return profile
-        return None
+        return match_named(self.list(), name)
 
     def create(
         self,
@@ -73,7 +67,7 @@ class SupplierStore:
     ) -> SupplierProfile:
         normalized_name = name.strip()
         normalized_aliases = _normalize_aliases(aliases or [])
-        self._ensure_identifiers_available(normalized_name, normalized_aliases)
+        ensure_identifiers_available(self.list(), normalized_name, normalized_aliases)
         profile = SupplierProfile(
             name=normalized_name,
             aliases=normalized_aliases,
@@ -106,10 +100,8 @@ class SupplierStore:
             raise ValueError(f"Unknown supplier fields: {', '.join(sorted(unknown))}.")
         if "aliases" in fields and isinstance(fields["aliases"], (list, tuple)):
             aliases = _normalize_aliases(fields["aliases"])
-            self._ensure_identifiers_available(
-                existing.name,
-                aliases,
-                excluding_name=existing.name,
+            ensure_identifiers_available(
+                self.list(), existing.name, aliases, excluding_name=existing.name
             )
             fields["aliases"] = ",".join(aliases)
         if "invoice_number_pattern" in fields:
@@ -147,30 +139,6 @@ class SupplierStore:
             if cursor.rowcount == 0:
                 raise KeyError(f"Supplier '{name}' was not found.")
 
-    def _ensure_identifiers_available(
-        self,
-        name: str,
-        aliases: tuple[str, ...],
-        *,
-        excluding_name: str | None = None,
-    ) -> None:
-        if not name:
-            raise ValueError("A supplier name is required.")
-        excluded_key = excluding_name.strip().casefold() if excluding_name else None
-        requested = {name.casefold(), *(alias.casefold() for alias in aliases)}
-        for profile in self.list():
-            if profile.name.strip().casefold() == excluded_key:
-                continue
-            existing = {
-                profile.name.strip().casefold(),
-                *(alias.strip().casefold() for alias in profile.aliases),
-            }
-            if requested & existing:
-                raise ValueError(
-                    "Supplier names and aliases must be unique regardless of "
-                    "capitalisation."
-                )
-
     def _insert(self, connection: sqlite3.Connection, profile: SupplierProfile) -> None:
         connection.execute(
             """
@@ -202,6 +170,33 @@ def _row_to_profile(row: sqlite3.Row) -> SupplierProfile:
         contact_email=row["contact_email"],
         invoice_number_pattern=row["invoice_number_pattern"],
     )
+
+
+def ensure_identifiers_available(
+    profiles: list[SupplierProfile],
+    name: str,
+    aliases: tuple[str, ...],
+    *,
+    excluding_name: str | None = None,
+) -> None:
+    """Refuse a supplier name or alias that another supplier (other than
+    ``excluding_name``) already uses, ignoring capitalisation."""
+    if not name:
+        raise ValueError("A supplier name is required.")
+    excluded_key = excluding_name.strip().casefold() if excluding_name else None
+    requested = {name.casefold(), *(alias.casefold() for alias in aliases)}
+    for profile in profiles:
+        if profile.name.strip().casefold() == excluded_key:
+            continue
+        existing = {
+            profile.name.strip().casefold(),
+            *(alias.strip().casefold() for alias in profile.aliases),
+        }
+        if requested & existing:
+            raise ValueError(
+                "Supplier names and aliases must be unique regardless of "
+                "capitalisation."
+            )
 
 
 def _normalize_aliases(aliases: list[str] | tuple[str, ...]) -> tuple[str, ...]:

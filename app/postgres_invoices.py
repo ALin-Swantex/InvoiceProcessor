@@ -8,7 +8,6 @@ from typing import Mapping
 
 from app.invoices import (
     METRIC_COLUMNS,
-    TERMINAL_STATUSES,
     InvoiceRecord,
     InvoiceStore,
     MetricInvoice,
@@ -24,7 +23,7 @@ from app.postgres_settings import (
     PostgresSettings,
     postgres_connection_factory,
 )
-from app.statuses import Status
+from app.statuses import TERMINAL_STATUSES, Status
 
 
 logger = logging.getLogger("invoice_processor")
@@ -134,12 +133,6 @@ class PostgresInvoiceStore:
             f"SELECT {_SELECT_COLUMNS} FROM invoices "
             "ORDER BY created_at DESC LIMIT %s",
             (limit,),
-        )
-
-    def list_all(self) -> list[InvoiceRecord]:
-        return self._query_many(
-            f"SELECT {_SELECT_COLUMNS} FROM invoices ORDER BY created_at DESC",
-            (),
         )
 
     def list_all_with_status(self, statuses: list[str]) -> list[InvoiceRecord]:
@@ -437,20 +430,14 @@ class PostgresInvoiceStore:
     _sender = InvoiceStore._sender
 
 
-def create_postgres_invoice_store(
-    environ: Mapping[str, str] | None = None,
-    *,
-    initialize_schema: bool = True,
-) -> PostgresInvoiceStore:
-    environment = os.environ if environ is None else environ
-    auto_migrate = environment.get(
+def create_postgres_invoice_store() -> PostgresInvoiceStore:
+    auto_migrate = os.environ.get(
         "AZURE_POSTGRES_AUTO_MIGRATE", "false"
     ).strip().lower() in {"1", "true", "yes"}
     store = PostgresInvoiceStore(
-        PostgresSettings.from_env(environment),
-        initialize_schema=initialize_schema and auto_migrate,
+        PostgresSettings.from_env(), initialize_schema=auto_migrate
     )
-    if initialize_schema and not auto_migrate:
+    if not auto_migrate:
         from psycopg import OperationalError
         from psycopg_pool import PoolTimeout
 

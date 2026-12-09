@@ -306,12 +306,12 @@ def test_postgres_irj_generation_is_atomic() -> None:
         connection_factory=lambda: FakeConnection(cursor)
     )
 
-    assert generator.generate() == "000042"
+    assert generator.generate("GIFTED") == "000042"
 
     sql, parameters = cursor.calls[0]
-    assert "ON CONFLICT (id) DO UPDATE" in sql
+    assert "ON CONFLICT ((lower(company))) DO UPDATE" in sql
     assert "RETURNING next_number - 1" in sql
-    assert parameters is None
+    assert parameters == ("GIFTED",)
 
 
 def test_authoritative_schema_contains_current_and_company_scoped_tables() -> None:

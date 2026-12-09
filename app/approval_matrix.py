@@ -96,17 +96,7 @@ class ApprovalMatrixStore:
         return fallback
 
     def find_exact(self, company: str, supplier: str) -> ApprovalMatrixEntry | None:
-        company_key = company.strip().casefold()
-        supplier_key = supplier.strip().casefold()
-        return next(
-            (
-                entry
-                for entry in self.list()
-                if entry.company.strip().casefold() == company_key
-                and entry.supplier.strip().casefold() == supplier_key
-            ),
-            None,
-        )
+        return find_exact_entry(self.list(), company, supplier)
 
     def create(
         self,
@@ -247,4 +237,22 @@ def _row_to_entry(row: sqlite3.Row) -> ApprovalMatrixEntry:
         supplier=row["supplier"],
         approver1=Approver(name=row["approver1_name"], email=row["approver1_email"]),
         approver2=approver2,
+    )
+
+
+def find_exact_entry(
+    entries: list[ApprovalMatrixEntry], company: str, supplier: str
+) -> ApprovalMatrixEntry | None:
+    """The entry for exactly this company (or ALL_COMPANIES) and supplier,
+    ignoring capitalisation. Shared by the SQLite and PostgreSQL stores."""
+    company_key = company.strip().casefold()
+    supplier_key = supplier.strip().casefold()
+    return next(
+        (
+            entry
+            for entry in entries
+            if entry.company.strip().casefold() == company_key
+            and entry.supplier.strip().casefold() == supplier_key
+        ),
+        None,
     )

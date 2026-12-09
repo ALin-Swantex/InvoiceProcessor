@@ -16,9 +16,9 @@ def test_company_irj_sequences_are_independent(tmp_path: Path) -> None:
     assert generator.current("GBCC") == "000100"
 
 
-def test_reserving_irj_only_advances_matching_company(tmp_path: Path) -> None:
+def test_setting_one_company_irj_leaves_the_others_alone(tmp_path: Path) -> None:
     generator = IrjNumberGenerator(tmp_path / "invoices.db")
-    generator.reserve("000250", "GIFTED")
+    generator.set_current("GIFTED", "000250")
 
     assert generator.generate("GIFTED") == "000251"
     assert generator.generate("GBCC") == "000001"

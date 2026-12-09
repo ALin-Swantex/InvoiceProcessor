@@ -48,24 +48,7 @@ class SupplierTermsStore:
         return profiles[0] if profiles else None
 
     def list_for_supplier(self, company: str, supplier: str) -> list[SupplierTerms]:
-        company_key = company.strip().casefold()
-        supplier_key = supplier.strip().casefold()
-        matching = [
-            terms
-            for terms in self.list()
-            if (
-                terms.supplier.strip().casefold() == supplier_key
-                and terms.company.strip().casefold() in (company_key, ALL_COMPANIES)
-            )
-        ]
-        company_specific = [
-            terms
-            for terms in matching
-            if terms.company.strip().casefold() == company_key
-        ]
-        return company_specific or [
-            terms for terms in matching if terms.company == ALL_COMPANIES
-        ]
+        return terms_for_supplier(self.list(), company, supplier)
 
     def upsert(
         self,
@@ -256,6 +239,30 @@ class SupplierTermsStore:
             connection.execute("DROP TABLE supplier_terms_legacy")
             connection.commit()
 
+
+def terms_for_supplier(
+    all_terms: list[SupplierTerms], company: str, supplier: str
+) -> list[SupplierTerms]:
+    """The supplier's payment profiles for this company, or else its
+    all-companies profiles. Shared by the SQLite and PostgreSQL stores."""
+    company_key = company.strip().casefold()
+    supplier_key = supplier.strip().casefold()
+    matching = [
+        terms
+        for terms in all_terms
+        if (
+            terms.supplier.strip().casefold() == supplier_key
+            and terms.company.strip().casefold() in (company_key, ALL_COMPANIES)
+        )
+    ]
+    company_specific = [
+        terms
+        for terms in matching
+        if terms.company.strip().casefold() == company_key
+    ]
+    return company_specific or [
+        terms for terms in matching if terms.company == ALL_COMPANIES
+    ]
 
 def _row_to_terms(row: sqlite3.Row) -> SupplierTerms:
     return SupplierTerms(
