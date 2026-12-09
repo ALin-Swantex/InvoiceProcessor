@@ -9,53 +9,50 @@ document.getElementById("invoice-search-form").addEventListener(
     const submitButton = event.target.querySelector('button[type="submit"]');
     result.className = "empty-state";
     result.innerHTML = loadingStateHtml("Searching invoices…");
-    submitButton.disabled = true;
-    submitButton.setAttribute("aria-busy", "true");
-    try {
-      if (!query && !company && !supplier) {
-        throw new Error("Select a company or supplier, or enter an IRJ number.");
-      }
-      if (query && (query.length !== 6 || !/^\d+$/.test(query))) {
-        throw new Error("An IRJ number must contain exactly six digits.");
-      }
-      const params = new URLSearchParams();
-      if (query) params.set("irj_number", query);
-      if (company) params.set("company", company);
-      if (supplier) params.set("supplier", supplier);
-      const response = await fetch(
-        `/api/invoice-search/filter?${params}`
-      );
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body.detail || "Invoice search failed.");
-      }
-      const matches = await response.json();
-      if (!matches.length) {
-        result.innerHTML = emptyStateHtml(
-          "No matching invoices",
-          "Try a different company or supplier, or check the IRJ number."
+    await withBusyButton(submitButton, async () => {
+      try {
+        if (!query && !company && !supplier) {
+          throw new Error("Select a company or supplier, or enter an IRJ number.");
+        }
+        if (query && (query.length !== 6 || !/^\d+$/.test(query))) {
+          throw new Error("An IRJ number must contain exactly six digits.");
+        }
+        const params = new URLSearchParams();
+        if (query) params.set("irj_number", query);
+        if (company) params.set("company", company);
+        if (supplier) params.set("supplier", supplier);
+        const response = await fetch(
+          `/api/invoice-search/filter?${params}`
         );
-        return;
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.detail || "Invoice search failed.");
+        }
+        const matches = await response.json();
+        if (!matches.length) {
+          result.innerHTML = emptyStateHtml(
+            "No matching invoices",
+            "Try a different company or supplier, or check the IRJ number."
+          );
+          return;
+        }
+        result.className = "";
+        result.innerHTML =
+          `<p class="search-summary" role="status">${matches.length} ` +
+          `invoice${matches.length === 1 ? "" : "s"} found</p>` +
+          matches.map(invoice =>
+            `<div class="metric-panel search-result">` +
+            `<div class="actions search-result-header">` +
+            `<div class="search-result-title"><strong>${escapeHtml(invoice.irj_number ? `IRJ ${invoice.irj_number}` : invoice.original_filename)}</strong>` +
+            `<span>${escapeHtml([invoice.supplier, invoice.company].filter(Boolean).join(" · ") || "Supplier not recorded")}</span></div>` +
+            `${statusPillHtml(invoice.status)}${pdfLinkButton(invoice)}</div>` +
+            `${invoiceAnalysisHtml(invoice, false)}</div>`
+          ).join("");
+      } catch (error) {
+        result.className = "empty-state";
+        result.innerHTML = emptyStateHtml(error.message, "", "error");
       }
-      result.className = "";
-      result.innerHTML =
-        `<p class="search-summary" role="status">${matches.length} ` +
-        `invoice${matches.length === 1 ? "" : "s"} found</p>` +
-        matches.map(invoice =>
-          `<div class="metric-panel search-result">` +
-          `<div class="actions search-result-header">` +
-          `<div class="search-result-title"><strong>${escapeHtml(invoice.irj_number ? `IRJ ${invoice.irj_number}` : invoice.original_filename)}</strong>` +
-          `<span>${escapeHtml([invoice.supplier, invoice.company].filter(Boolean).join(" · ") || "Supplier not recorded")}</span></div>` +
-          `${statusPillHtml(invoice.status)}${pdfLinkButton(invoice)}</div>` +
-          `${invoiceAnalysisHtml(invoice, false)}</div>`
-        ).join("");
-    } catch (error) {
-      result.className = "empty-state";
-      result.innerHTML = emptyStateHtml(error.message, "", "error");
-    } finally {
-      submitButton.disabled = false;
-      submitButton.removeAttribute("aria-busy");
-    }
+    });
   }
 );
 
@@ -119,17 +116,10 @@ async function loadStatements() {
     return;
   }
   statementLibrary = await response.json();
-  const selected = companySelect.value;
-  companySelect.innerHTML = '<option value="">Select company…</option>';
-  for (const company of Object.keys(statementLibrary)) {
-    const option = document.createElement("option");
-    option.value = company;
-    option.textContent = company;
-    companySelect.appendChild(option);
-  }
-  companySelect.value = Object.hasOwn(statementLibrary, selected)
-    ? selected
-    : "";
+  replaceSelectOptions(companySelect, [
+    ["", "Select company…"],
+    ...Object.keys(statementLibrary).map(company => [company, company]),
+  ]);
   renderStatementList(companySelect.value);
 }
 
@@ -140,15 +130,9 @@ document.getElementById("statement-company").addEventListener(
 
 function populateStatementCompanySelects(container) {
   container.querySelectorAll("[data-statement-company]").forEach(select => {
-    const placeholder = document.createElement("option");
-    placeholder.value = "";
-    placeholder.textContent = "Select company…";
-    select.appendChild(placeholder);
-    for (const company of invoiceCompanies) {
-      const option = document.createElement("option");
-      option.value = company.name;
-      option.textContent = company.name;
-      select.appendChild(option);
-    }
+    replaceSelectOptions(select, [
+      ["", "Select company…"],
+      ...invoiceCompanies.map(company => [company.name, company.name]),
+    ]);
   });
 }

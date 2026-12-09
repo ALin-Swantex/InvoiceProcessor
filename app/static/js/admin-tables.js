@@ -186,12 +186,7 @@ function openAdminEditor(title, fields, onSave) {
     let control;
     if (field.type === "select") {
       control = document.createElement("select");
-      for (const [value, optionLabel] of field.options || []) {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = optionLabel;
-        control.appendChild(option);
-      }
+      replaceSelectOptions(control, field.options || []);
     } else if (field.type === "textarea") {
       control = document.createElement("textarea");
     } else {
@@ -200,7 +195,7 @@ function openAdminEditor(title, fields, onSave) {
     }
     control.value = field.value ?? "";
     control.required = Boolean(field.required);
-    control.autocomplete = field.type === "password" ? "new-password" : "off";
+    control.autocomplete = "off";
     label.appendChild(control);
     container.appendChild(label);
     controls.set(field.key, { control, field });
@@ -213,7 +208,6 @@ function openAdminEditor(title, fields, onSave) {
     errorEl.textContent = "";
     const values = {};
     for (const [key, { control, field }] of controls) {
-      if (field.omitWhenBlank && !control.value) continue;
       values[key] = field.nullWhenBlank && !control.value
         ? null
         : control.value;
@@ -295,27 +289,14 @@ function refreshAdminMatrixSupplierOptions(selectedSupplier = "") {
   }
 }
 
-function loadAdminReferenceOptions(companies, suppliers) {
-  const companyOptions = companies.map(company => [
-    company.name,
-    company.name,
-  ]);
+// Company options for the admin forms, from adminCompanies.
+function loadAdminReferenceOptions() {
   replaceSelectOptions(
     document.getElementById("admin-supplier-default-company"),
-    [["", "No default company"], ...companyOptions]
+    [["", "No default company"], ...companyOptions().slice(1)]
   );
-  replaceSelectOptions(
-    document.getElementById("admin-import-company"),
-    [["", "Select invoice company…"], ...companyOptions]
-  );
-  replaceSelectOptions(
-    document.getElementById("admin-matrix-company"),
-    [
-      ["", "Select invoice company…"],
-      ["*", "All invoice companies"],
-      ...companyOptions,
-    ]
-  );
+  replaceSelectOptions(document.getElementById("admin-import-company"), companyOptions());
+  replaceSelectOptions(document.getElementById("admin-matrix-company"), companyOptions(true));
   refreshAdminMatrixSupplierOptions();
 }
 
@@ -362,16 +343,13 @@ async function loadSharePointFolderOptions() {
 // Filtering the approval matrix only re-renders this table from
 // the cached adminMatrix; it does not refetch the admin panel.
 function renderAdminMatrixTable() {
-  const matrixQuery = document.getElementById("admin-matrix-filter")
-    .value.trim().toLowerCase();
   const matrixEmailFilter = document.getElementById("admin-matrix-email-filter").value;
   const visibleMatrix = adminMatrix.filter(entry => {
-    const searchText = [entry.company, entry.supplier, entry.approver1_name,
-      entry.approver1_email, entry.approver2_name, entry.approver2_email]
-      .filter(Boolean).join(" ").toLowerCase();
     const missingEmail = !entry.approver1_email ||
       (entry.approver2_name && !entry.approver2_email);
-    return (!matrixQuery || searchText.includes(matrixQuery)) &&
+    return matchesSearch("admin-matrix-filter", [entry.company, entry.supplier,
+      entry.approver1_name, entry.approver1_email, entry.approver2_name,
+      entry.approver2_email]) &&
       (matrixEmailFilter !== "missing" || missingEmail);
   });
   renderCompanyGroupedTables(

@@ -35,12 +35,7 @@ document.getElementById("logout-button").addEventListener("click", async () => {
     return;
   }
   await fetch("/api/auth/logout", { method: "POST" });
-  if (activityPollTimer !== null) window.clearInterval(activityPollTimer);
-  if (invoicePollTimer !== null) window.clearInterval(invoicePollTimer);
-  if (activityEventSource !== null) activityEventSource.close();
-  activityPollTimer = null;
-  invoicePollTimer = null;
-  activityEventSource = null;
+  stopLiveUpdates();
   currentUser = null;
   // Force a full re-render for the next user, even if the
   // invoice list is identical (action buttons depend on role).
@@ -61,25 +56,22 @@ document.getElementById("login-form").addEventListener("submit", async event => 
   const username = document.getElementById("login-username").value;
   const password = document.getElementById("login-password").value;
   const submitButton = event.target.querySelector('button[type="submit"]');
-  submitButton.disabled = true;
-  submitButton.setAttribute("aria-busy", "true");
-  try {
-    const response = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
-    });
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({}));
-      throw new Error(detail.detail || "Invalid username or password.");
+  await withBusyButton(submitButton, async () => {
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw new Error(detail.detail || "Invalid username or password.");
+      }
+      await enterApp();
+    } catch (error) {
+      errorEl.textContent = error.message;
     }
-    await enterApp();
-  } catch (error) {
-    errorEl.textContent = error.message;
-  } finally {
-    submitButton.disabled = false;
-    submitButton.removeAttribute("aria-busy");
-  }
+  });
 });
 
 async function loadAuthConfig() {
@@ -144,9 +136,5 @@ const syncTopbarShadow = () => {
 };
 window.addEventListener("scroll", syncTopbarShadow, { passive: true });
 syncTopbarShadow();
-
-window.addEventListener("beforeunload", () => {
-  if (activityEventSource !== null) activityEventSource.close();
-});
 
 loadAuthConfig().then(enterApp);

@@ -876,37 +876,34 @@ document.getElementById("manual-upload-form").addEventListener("submit", async e
   formData.append("sender_address", document.getElementById("manual-upload-sender-address").value);
   formData.append("subject", document.getElementById("manual-upload-subject").value);
   const submitButton = document.getElementById("manual-upload-submit");
-  submitButton.disabled = true;
-  submitButton.setAttribute("aria-busy", "true");
-  try {
-    const response = await fetch("/api/invoices/manual-upload", { method: "POST", body: formData });
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({}));
-      throw new Error(detail.detail || `Upload failed (${response.status}).`);
+  await withBusyButton(submitButton, async () => {
+    try {
+      const response = await fetch("/api/invoices/manual-upload", { method: "POST", body: formData });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw new Error(detail.detail || `Upload failed (${response.status}).`);
+      }
+      const record = await response.json();
+      const destination = record.status === "Needs Review"
+        ? "Flagged"
+        : record.status === "Awaiting AI Extraction"
+          ? "Incoming Invoices"
+          : record.status;
+      statusEl.className = "success";
+      statusEl.textContent = `Uploaded '${record.original_filename}' to ${destination}.`;
+      event.target.reset();
+      showToast(`Invoice manually added to ${destination}.`);
+      if (record.status === "Needs Review") {
+        openedFlaggedInvoiceId = record.id;
+        showFlaggedNext = true;
+      }
+      await loadInvoices();
+      if (record.status === "Needs Review") {
+        activateTab("needs-review");
+      }
+    } catch (error) {
+      statusEl.className = "error";
+      statusEl.textContent = error.message;
     }
-    const record = await response.json();
-    const destination = record.status === "Needs Review"
-      ? "Flagged"
-      : record.status === "Awaiting AI Extraction"
-        ? "Incoming Invoices"
-        : record.status;
-    statusEl.className = "success";
-    statusEl.textContent = `Uploaded '${record.original_filename}' to ${destination}.`;
-    event.target.reset();
-    showToast(`Invoice manually added to ${destination}.`);
-    if (record.status === "Needs Review") {
-      openedFlaggedInvoiceId = record.id;
-      showFlaggedNext = true;
-    }
-    await loadInvoices();
-    if (record.status === "Needs Review") {
-      activateTab("needs-review");
-    }
-  } catch (error) {
-    statusEl.className = "error";
-    statusEl.textContent = error.message;
-  } finally {
-    submitButton.disabled = false;
-    submitButton.removeAttribute("aria-busy");
-  }
+  });
 });

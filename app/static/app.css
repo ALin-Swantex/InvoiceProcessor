@@ -259,7 +259,6 @@ ul { padding-left: 1.2rem; }
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   transition: grid-template-columns var(--duration) var(--ease);
 }
-#app-root.hidden { display: none; }
 #app-root.sidebar-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
 #app-root.sidebar-collapsed .sidebar { visibility: hidden; border-right-color: transparent; }
 
@@ -637,7 +636,6 @@ button.warning:not(:disabled):hover { background: color-mix(in srgb, var(--warn-
     radial-gradient(50rem 30rem at 110% 110%, color-mix(in srgb, #7c3aed 12%, transparent), transparent 60%),
     var(--bg);
 }
-#login-screen.hidden { display: none; }
 .login-card {
   position: relative; width: min(420px, 100%);
   background: var(--surface); border: 1px solid var(--border);
@@ -776,7 +774,6 @@ details.review-group[open] > summary { margin-bottom: var(--space-4); }
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 .review-actions .action-spacer { flex: 1 1 auto; }
-#delete-invoice-button, #cancel-duplicate-button { order: 0; }
 .review-actions #confirm-invoice-button { min-width: 15rem; min-height: 44px; font-size: var(--fs-base); }
 
 /* ------------------------------------------------------------------------
@@ -1181,7 +1178,6 @@ table.admin-table th {
   background: var(--surface-2); color: var(--text-3); font-size: var(--fs-2xs);
   font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: normal;
 }
-table.admin-table tbody tr:hover td { background: var(--surface-2); }
 table.admin-table tr:last-child td { border-bottom: 0; }
 table.admin-table td:last-child { width: 1%; white-space: nowrap; }
 table.admin-table .row-actions { display: flex; gap: var(--space-2); min-width: 0; }

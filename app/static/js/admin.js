@@ -13,7 +13,7 @@ async function loadAdminPanel() {
     adminSuppliers = suppliers;
     adminMatrix = matrix;
     adminSupplierTerms = supplierTerms;
-    loadAdminReferenceOptions(companies, suppliers);
+    loadAdminReferenceOptions();
     renderAdminCompanies(companies);
     renderAdminSuppliers(suppliers, matrix, supplierTerms);
     renderAdminSupplierTerms(supplierTerms);
@@ -367,79 +367,76 @@ document.getElementById("admin-import-form").addEventListener("submit", async ev
     return;
   }
   const importButton = event.target.querySelector('button[type="submit"]');
-  importButton.disabled = true;
-  importButton.setAttribute("aria-busy", "true");
   const formData = new FormData();
   formData.append("file", fileInput.files[0]);
   formData.append("company", companySelect.value);
   resultBox.innerHTML = "<p>Importing…</p>";
-  try {
-    let response = await fetch("/api/admin/import/supplier-master-data", {
-      method: "POST",
-      body: formData,
-    });
-    let body = await readResponseBody(response);
-    if (response.status === 409 && body.detail?.duplicates) {
-      const duplicates = body.detail.duplicates
-        .map(item =>
-          `${item.existing_name} (spreadsheet row${item.row_numbers.length === 1 ? "" : "s"} ` +
-          `${item.row_numbers.join(", ")})`
-        )
-        .join("\n");
-      const replace = await confirmDialog({
-        title: "Replace existing suppliers?",
-        message: `The following supplier companies already exist:
+  await withBusyButton(importButton, async () => {
+    try {
+      let response = await fetch("/api/admin/import/supplier-master-data", {
+        method: "POST",
+        body: formData,
+      });
+      let body = await readResponseBody(response);
+      if (response.status === 409 && body.detail?.duplicates) {
+        const duplicates = body.detail.duplicates
+          .map(item =>
+            `${item.existing_name} (spreadsheet row${item.row_numbers.length === 1 ? "" : "s"} ` +
+            `${item.row_numbers.join(", ")})`
+          )
+          .join("\n");
+        const replace = await confirmDialog({
+          title: "Replace existing suppliers?",
+          message: `The following supplier companies already exist:
 
 ${duplicates}
 
 ` +
-        `Replace their configured values with the spreadsheet rows?`,
-        confirmLabel: "Replace existing values",
-        scrollMessage: true,
-      });
-      if (!replace) {
-        resultBox.innerHTML = "<p>Import cancelled; no records were changed.</p>";
-        return;
+          `Replace their configured values with the spreadsheet rows?`,
+          confirmLabel: "Replace existing values",
+          scrollMessage: true,
+        });
+        if (!replace) {
+          resultBox.innerHTML = "<p>Import cancelled; no records were changed.</p>";
+          return;
+        }
+        formData.set("replace_existing", "true");
+        response = await fetch("/api/admin/import/supplier-master-data", {
+          method: "POST",
+          body: formData,
+        });
+        body = await readResponseBody(response);
       }
-      formData.set("replace_existing", "true");
-      response = await fetch("/api/admin/import/supplier-master-data", {
-        method: "POST",
-        body: formData,
-      });
-      body = await readResponseBody(response);
+      if (!response.ok) {
+        const detail = typeof body.detail === "string"
+          ? body.detail
+          : body.detail?.message;
+        throw new Error(detail || "Import failed.");
+      }
+      const issueRows = body.rows.filter(r => r.status !== "imported");
+      const issueList = issueRows.length
+        ? "<ul>" +
+          issueRows
+            .map(r =>
+              `<li>Row ${escapeHtml(r.row_number)} (` +
+              `${escapeHtml(r.company === "*" ? "All invoice companies" : (r.company || "—"))} / ` +
+              `${escapeHtml(r.supplier || "—")}): ${escapeHtml(r.reason)}</li>`
+            )
+            .join("") +
+          "</ul>"
+        : "";
+      resultBox.innerHTML =
+        `<p><strong>${escapeHtml(body.imported)}</strong> row(s) imported, ` +
+        `<strong>${escapeHtml(body.warnings)}</strong> warning(s), ` +
+        `<strong>${escapeHtml(body.skipped)}</strong> row(s) skipped.</p>${issueList}`;
+      event.target.reset();
+      await loadAdminPanel();
+      await loadSuppliers();
+    } catch (error) {
+      resultBox.innerHTML = "";
+      setFormError(event.target, error.message);
     }
-    if (!response.ok) {
-      const detail = typeof body.detail === "string"
-        ? body.detail
-        : body.detail?.message;
-      throw new Error(detail || "Import failed.");
-    }
-    const issueRows = body.rows.filter(r => r.status !== "imported");
-    const issueList = issueRows.length
-      ? "<ul>" +
-        issueRows
-          .map(r =>
-            `<li>Row ${escapeHtml(r.row_number)} (` +
-            `${escapeHtml(r.company === "*" ? "All invoice companies" : (r.company || "—"))} / ` +
-            `${escapeHtml(r.supplier || "—")}): ${escapeHtml(r.reason)}</li>`
-          )
-          .join("") +
-        "</ul>"
-      : "";
-    resultBox.innerHTML =
-      `<p><strong>${escapeHtml(body.imported)}</strong> row(s) imported, ` +
-      `<strong>${escapeHtml(body.warnings)}</strong> warning(s), ` +
-      `<strong>${escapeHtml(body.skipped)}</strong> row(s) skipped.</p>${issueList}`;
-    event.target.reset();
-    await loadAdminPanel();
-    await loadSuppliers();
-  } catch (error) {
-    resultBox.innerHTML = "";
-    setFormError(event.target, error.message);
-  } finally {
-    importButton.disabled = false;
-    importButton.removeAttribute("aria-busy");
-  }
+  });
 });
 
 bindAdminForm("admin-company-form", "Company added.", [loadAdminPanel], () =>
@@ -577,21 +574,13 @@ document.getElementById("refresh-operations").addEventListener(
   "click",
   loadOperations
 );
-document.getElementById("admin-matrix-filter").addEventListener(
-  "input",
-  () => {
-    if (adminMatrixFilterTimer !== null) {
-      window.clearTimeout(adminMatrixFilterTimer);
-    }
-    adminMatrixFilterTimer = window.setTimeout(renderAdminMatrixTable, 250);
-  }
-);
 document.getElementById("admin-matrix-email-filter").addEventListener(
   "change",
   renderAdminMatrixTable
 );
 
 for (const [inputId, render] of [
+  ["admin-matrix-filter", renderAdminMatrixTable],
   ["admin-supplier-filter", () => renderAdminSuppliers(adminSuppliers, adminMatrix, adminSupplierTerms)],
   ["admin-supplier-terms-filter", () => renderAdminSupplierTerms(adminSupplierTerms)],
 ]) {

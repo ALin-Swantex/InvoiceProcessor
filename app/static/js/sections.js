@@ -496,6 +496,18 @@ for (const section of SECTIONS) {
   container.addEventListener("keydown", event => handleSectionEvent(event, container));
 }
 
+// The reason for rejecting an invoice, or null when cancelled.
+function rejectionReason(subject, label = "Reason for rejection") {
+  return promptDialog({
+    context: subject,
+    title: "Reject invoice",
+    label,
+    required: true,
+    confirmLabel: "Reject invoice",
+    tone: "danger",
+  });
+}
+
 // Each row action asks for whatever it needs, then sends it. A
 // result of false means nothing was sent (cancelled, or the action
 // only navigated), so the invoice list is not reloaded.
@@ -530,14 +542,7 @@ const ROW_ACTIONS = {
     invoiceAction(`/api/invoices/${id}/review-decision`, { accepted: true, reason: null }),
 
   "reject-flagged": async ({ id, subject }) => {
-    const reason = await promptDialog({
-      context: subject,
-      title: "Reject invoice",
-      label: "Reason for rejecting this invoice",
-      required: true,
-      confirmLabel: "Reject invoice",
-      tone: "danger",
-    });
+    const reason = await rejectionReason(subject, "Reason for rejecting this invoice");
     if (!reason) return false;
     await invoiceAction(`/api/invoices/${id}/reject-flagged`, { reason });
   },
@@ -580,14 +585,7 @@ const ROW_ACTIONS = {
   },
 
   "po-reject": async ({ id, subject }) => {
-    const reason = await promptDialog({
-      context: subject,
-      title: "Reject invoice",
-      label: "Reason for rejection",
-      required: true,
-      confirmLabel: "Reject invoice",
-      tone: "danger",
-    });
+    const reason = await rejectionReason(subject);
     if (!reason) return false;
     await invoiceAction(`/api/invoices/${id}/reject`, { reason });
   },
@@ -637,15 +635,8 @@ const ROW_ACTIONS = {
   },
 
   "reject": async ({ id, button, subject }) => {
-    const comments = await promptDialog({
-      context: subject,
-      title: "Reject invoice",
-      label: "Reason for rejection",
-      // Both approvers are emailed the reason.
-      required: true,
-      confirmLabel: "Reject invoice",
-      tone: "danger",
-    });
+    // Both approvers are emailed the reason.
+    const comments = await rejectionReason(subject);
     if (comments === null) return false;
     await invoiceAction(`/api/invoices/${id}/approve`, {
       level: Number(button.dataset.level),

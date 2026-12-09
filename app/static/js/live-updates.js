@@ -1,5 +1,6 @@
 window.addEventListener("beforeunload", () => {
   storeValue(`${SCROLL_STORAGE_PREFIX}${currentTab}`, String(window.scrollY));
+  if (activityEventSource !== null) activityEventSource.close();
 });
 
 async function pollActivity() {
@@ -59,8 +60,7 @@ function connectLiveUpdates() {
 }
 
 function startPolling() {
-  if (activityPollTimer !== null) window.clearInterval(activityPollTimer);
-  if (invoicePollTimer !== null) window.clearInterval(invoicePollTimer);
+  stopPolling();
   activityPollTimer = window.setInterval(pollActivity, 30000);
   invoicePollTimer = window.setInterval(loadInvoices, 120000);
 }
@@ -70,6 +70,13 @@ function stopPolling() {
   if (invoicePollTimer !== null) window.clearInterval(invoicePollTimer);
   activityPollTimer = null;
   invoicePollTimer = null;
+}
+
+// Stops polling and closes the live-update stream (hidden tab, sign-out).
+function stopLiveUpdates() {
+  stopPolling();
+  if (activityEventSource !== null) activityEventSource.close();
+  activityEventSource = null;
 }
 
 // Background tabs stop polling and close the live-update stream;
@@ -83,8 +90,6 @@ document.addEventListener("visibilitychange", () => {
     });
     startPolling();
   } else {
-    stopPolling();
-    if (activityEventSource !== null) activityEventSource.close();
-    activityEventSource = null;
+    stopLiveUpdates();
   }
 });

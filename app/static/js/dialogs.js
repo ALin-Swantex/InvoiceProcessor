@@ -113,8 +113,9 @@ async function collectSageRegistration(invoice) {
   return result;
 }
 
-// Purchase Ledger's corrections to an invoice in Sage Registration or
-// PO Matching. Resolves to the request body, or null when cancelled.
+// Purchase Ledger's corrections to an invoice waiting for registration
+// (Sage, Dynamics or Card Manager). Resolves to the request body, or
+// null when cancelled.
 async function collectInvoiceDetails(invoice, error = "") {
   const dialog = document.getElementById("invoice-details-dialog");
   const field = name => document.getElementById(`invoice-details-${name}`);

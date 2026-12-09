@@ -33,8 +33,7 @@ const REGISTRATION_SYSTEMS = {
 };
 // Which nav tabs each signed-in role may view. "admin" is a
 // config panel, not an invoice-status tab, and is only ever
-// shown to the admin role. Every other tab maps 1:1 onto
-// MANUAL_VS_AUTOMATED.md's manual decision steps.
+// shown to the admin role.
 const ROLE_TABS = {
   "admin": ["search", "incoming", "statements", "needs-review", "sage-registration", "dynamics-registration", "card-manager-registration", "po-matching", "approver1", "approver2", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents", "admin"],
   "purchase_ledger": ["search", "incoming", "statements", "needs-review", "sage-registration", "dynamics-registration", "card-manager-registration", "po-matching", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents"],
@@ -69,7 +68,6 @@ let adminCompanies = [];
 let adminSuppliers = [];
 let adminMatrix = [];
 let adminSupplierTerms = [];
-let adminMatrixFilterTimer = null;
 let irjConfigurations = new Map();
 let supplierRequestSequence = 0;
 let invoiceRefreshSequence = 0;
