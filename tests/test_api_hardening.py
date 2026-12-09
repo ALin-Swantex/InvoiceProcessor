@@ -16,16 +16,8 @@ from app.main import create_app
 from app.outlook_notifications import OutlookNotificationStore
 from app.sharepoint import SharePointClient
 from tests.pdf_helpers import VALID_PDF_BYTES
-from tests.test_api import client_for
+from tests.helpers import CLIENT_STATE, client_for, login, webhook_client
 
-CLIENT_STATE = "test-client-state"
-
-
-def login(client: TestClient, username: str, password: str) -> None:
-    response = client.post(
-        "/api/auth/login", json={"username": username, "password": password}
-    )
-    assert response.status_code == 200, response.text
 
 
 def add_invoice(
@@ -275,20 +267,6 @@ def test_bulk_import_rejects_files_that_are_not_workbooks(
 
 
 # 7. Outlook webhooks
-
-
-def webhook_client(tmp_path: Path) -> tuple[TestClient, OutlookNotificationStore]:
-    store = OutlookNotificationStore(tmp_path / "notifications.db")
-    client = TestClient(
-        create_app(
-            notification_store=store,
-            webhook_client_state=CLIENT_STATE,
-            auth_store=AuthStore(tmp_path / "auth.db"),
-            invoice_store=InvoiceStore(tmp_path / "invoices.db"),
-            activity_feed=ActivityFeedStore(tmp_path / "activity_feed.db"),
-        )
-    )
-    return client, store
 
 
 def notification(message_id: str, client_state: str = CLIENT_STATE) -> dict[str, object]:

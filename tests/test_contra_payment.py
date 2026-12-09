@@ -8,8 +8,7 @@ import pytest
 
 from app.company_folders import CompanyFolderStructure
 from app.invoice_lifecycle import InvoiceLifecycleError
-from tests.test_api import client_for
-from tests.test_workflow_automation import lifecycle_with_invoice
+from tests.helpers import client_for, lifecycle_with_invoice
 
 
 def _approved_con_invoice(tmp_path: Path):

@@ -12,8 +12,7 @@ import pytest
 
 from app.invoice_lifecycle import InvoiceLifecycleError
 from app.lifecycle.common import default_po_registration
-from tests.test_auth_and_rbac import login, make_client
-from tests.test_workflow_automation import lifecycle_with_invoice
+from tests.helpers import lifecycle_with_invoice, login, make_client
 
 JORDAN = "jordan.blake@example.test"
 SAM = "sam.ellis@example.test"

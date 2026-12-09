@@ -14,6 +14,7 @@ from app.main import create_app
 from app.outlook_notifications import OutlookNotificationStore
 from app.suppliers import SupplierStore
 from app.supplier_terms import SupplierTermsStore
+from tests.helpers import login
 
 
 def client_for(tmp_path) -> TestClient:
@@ -31,13 +32,6 @@ def client_for(tmp_path) -> TestClient:
             ),
         )
     )
-
-
-def login(client: TestClient, username: str, password: str) -> None:
-    response = client.post(
-        "/api/auth/login", json={"username": username, "password": password}
-    )
-    assert response.status_code == 200, response.text
 
 
 def make_workbook(rows: list[list[object]]) -> io.BytesIO:

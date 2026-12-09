@@ -12,49 +12,12 @@ from threading import Barrier, Lock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.activity_feed import ActivityFeedStore
 from app.ai_extraction import ExtractionResult
-from app.approval_matrix import ApprovalMatrixStore
 from app.auth import AuthStore
-from app.companies import CompanyStore
-from app.config_db import SQLiteProcessConfigurationStore
-from app.invoices import InvoiceStore
 from app.invoice_lifecycle import InvoiceLifecycleError
-from app.main import create_app
-from app.outlook_notifications import OutlookNotificationStore
 from app.suppliers import SupplierStore
+from tests.helpers import login, make_client
 from tests.pdf_helpers import VALID_PDF_BYTES
-
-
-def make_client(tmp_path: Path) -> TestClient:
-    # Every store must be pointed at tmp_path -- create_app() otherwise
-    # falls back to the real runtime_data/*.db files, which would let test
-    # runs silently write fabricated invoices/IRJ numbers/activity events
-    # into whatever the live dev server is using.
-    return TestClient(
-        create_app(
-            invoice_store=InvoiceStore(tmp_path / "invoices.db"),
-            auth_store=AuthStore(tmp_path / "auth.db"),
-            companies_store=CompanyStore(tmp_path / "config.db"),
-            suppliers_store=SupplierStore(tmp_path / "config.db"),
-            approval_matrix_store=ApprovalMatrixStore(tmp_path / "config.db"),
-            process_configuration_store=SQLiteProcessConfigurationStore(
-                tmp_path / "config.db"
-            ),
-            activity_feed=ActivityFeedStore(tmp_path / "activity_feed.db"),
-            notification_store=OutlookNotificationStore(
-                tmp_path / "outlook_notifications.db"
-            ),
-            auto_configure_sharepoint=False,
-        )
-    )
-
-
-def login(client: TestClient, username: str, password: str) -> None:
-    response = client.post(
-        "/api/auth/login", json={"username": username, "password": password}
-    )
-    assert response.status_code == 200, response.text
 
 
 def test_manual_upload_runs_extraction_when_ai_is_configured(

@@ -3,36 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from app.suppliers import SupplierStore
-from app.approval_matrix import ApprovalMatrixStore
-from app.activity_feed import ActivityFeedStore
-from app.companies import CompanyStore
-from app.invoice_lifecycle import InvoiceLifecycle
-from app.invoices import InvoiceStore
-from app.irj import IrjNumberGenerator
-from app.supplier_terms import SupplierTermsStore
-
-
-def lifecycle_with_invoice(tmp_path: Path) -> tuple[InvoiceLifecycle, InvoiceStore, int]:
-    pdf = tmp_path / "invoice.pdf"
-    pdf.write_bytes(b"%PDF-1.7\n%%EOF")
-    store = InvoiceStore(tmp_path / "invoices.db")
-    invoice = store.add_from_outlook(
-        message={"id": "message-1"},
-        attachment={"id": "attachment-1", "name": "invoice.pdf"},
-        stored_path=pdf,
-    )
-    lifecycle = InvoiceLifecycle(
-        store,
-        IrjNumberGenerator(tmp_path / "irj.db"),
-        ActivityFeedStore(tmp_path / "activity.db"),
-        None,
-        companies_store=CompanyStore(tmp_path / "config.db"),
-        approval_matrix_store=ApprovalMatrixStore(tmp_path / "config.db"),
-        suppliers_store=SupplierStore(tmp_path / "config.db"),
-        supplier_terms_store=SupplierTermsStore(tmp_path / "config.db"),
-    )
-    return lifecycle, store, invoice.id
+from tests.helpers import lifecycle_with_invoice
 
 
 def test_approval_reminders_repeat_after_seven_days_and_holds_after_thirty(

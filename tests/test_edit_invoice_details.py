@@ -8,8 +8,11 @@ from pathlib import Path
 import pytest
 
 from app.invoice_lifecycle import InvoiceLifecycleError
-from tests.test_api import client_for
-from tests.test_workflow_safety import _confirm, _lifecycle
+from tests.helpers import (
+    client_for,
+    confirm_invoice,
+    lifecycle_without_supplier_terms,
+)
 
 
 def _edit(lifecycle, invoice_id: int, **overrides: object):
@@ -28,8 +31,8 @@ def _edit(lifecycle, invoice_id: int, **overrides: object):
 
 
 def test_adding_a_po_moves_a_nominal_invoice_to_po_registration(tmp_path: Path) -> None:
-    lifecycle, store, invoice_id = _lifecycle(tmp_path)
-    routed = _confirm(lifecycle, invoice_id)
+    lifecycle, store, invoice_id = lifecycle_without_supplier_terms(tmp_path)
+    routed = confirm_invoice(lifecycle, invoice_id)
     assert routed.status == "Awaiting Sage Registration"
 
     record = _edit(lifecycle, invoice_id, purchase_order_number="PO-77")
@@ -41,8 +44,8 @@ def test_adding_a_po_moves_a_nominal_invoice_to_po_registration(tmp_path: Path) 
 
 
 def test_removing_the_po_moves_the_invoice_to_sage_registration(tmp_path: Path) -> None:
-    lifecycle, store, invoice_id = _lifecycle(tmp_path)
-    routed = _confirm(lifecycle, invoice_id, purchase_order_number="PO-77")
+    lifecycle, store, invoice_id = lifecycle_without_supplier_terms(tmp_path)
+    routed = confirm_invoice(lifecycle, invoice_id, purchase_order_number="PO-77")
     assert routed.status == "Awaiting Dynamics Registration"
 
     record = _edit(lifecycle, invoice_id, purchase_order_number="  ")
@@ -56,8 +59,8 @@ def test_removing_the_po_moves_the_invoice_to_sage_registration(tmp_path: Path) 
 def test_other_corrections_keep_a_po_invoice_in_its_registration(
     tmp_path: Path,
 ) -> None:
-    lifecycle, store, invoice_id = _lifecycle(tmp_path)
-    routed = _confirm(lifecycle, invoice_id, purchase_order_number="PO-77")
+    lifecycle, store, invoice_id = lifecycle_without_supplier_terms(tmp_path)
+    routed = confirm_invoice(lifecycle, invoice_id, purchase_order_number="PO-77")
 
     record = _edit(
         lifecycle,
@@ -78,14 +81,14 @@ def test_other_corrections_keep_a_po_invoice_in_its_registration(
 
 
 def test_an_edit_that_makes_a_duplicate_is_refused(tmp_path: Path) -> None:
-    lifecycle, store, invoice_id = _lifecycle(tmp_path)
-    _confirm(lifecycle, invoice_id)
+    lifecycle, store, invoice_id = lifecycle_without_supplier_terms(tmp_path)
+    confirm_invoice(lifecycle, invoice_id)
     other = store.add_from_outlook(
         message={"id": "message-2"},
         attachment={"id": "attachment-2", "name": "other.pdf"},
         stored_path=tmp_path / "invoice.pdf",
     )
-    _confirm(lifecycle, other.id, supplier_invoice_number="INV-9")
+    confirm_invoice(lifecycle, other.id, supplier_invoice_number="INV-9")
 
     with pytest.raises(InvoiceLifecycleError, match="duplicate"):
         _edit(lifecycle, invoice_id, supplier_invoice_number="INV-9")
@@ -95,8 +98,8 @@ def test_an_edit_that_makes_a_duplicate_is_refused(tmp_path: Path) -> None:
 
 
 def test_details_cannot_be_edited_outside_registration(tmp_path: Path) -> None:
-    lifecycle, store, invoice_id = _lifecycle(tmp_path)
-    _confirm(lifecycle, invoice_id)
+    lifecycle, store, invoice_id = lifecycle_without_supplier_terms(tmp_path)
+    confirm_invoice(lifecycle, invoice_id)
     store.update_fields(invoice_id, status="Awaiting Approval 1")
 
     with pytest.raises(InvoiceLifecycleError, match="waiting for registration"):

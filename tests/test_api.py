@@ -12,23 +12,8 @@ from app.main import create_app
 from app.outlook_notifications import OutlookNotificationStore
 from app.sharepoint import SharePointClient
 from app.suppliers import SupplierStore
+from tests.helpers import client_for
 from tests.pdf_helpers import VALID_PDF_BYTES
-
-
-def client_for(tmp_path) -> TestClient:
-    return TestClient(
-        create_app(
-            invoice_store=InvoiceStore(tmp_path / "invoices.db"),
-            auth_store=AuthStore(tmp_path / "auth.db"),
-            companies_store=CompanyStore(tmp_path / "config.db"),
-            suppliers_store=SupplierStore(tmp_path / "config.db"),
-            approval_matrix_store=ApprovalMatrixStore(tmp_path / "config.db"),
-            activity_feed=ActivityFeedStore(tmp_path / "activity_feed.db"),
-            notification_store=OutlookNotificationStore(
-                tmp_path / "outlook_notifications.db"
-            ),
-        )
-    )
 
 
 def interface_text(client: TestClient) -> str:

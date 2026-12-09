@@ -209,7 +209,7 @@ def test_unreachable_database_returns_a_clear_503(tmp_path) -> None:
     from psycopg import OperationalError
     from psycopg_pool import PoolTimeout
 
-    from tests.test_api import client_for
+    from tests.helpers import client_for
 
     client = client_for(tmp_path)
 

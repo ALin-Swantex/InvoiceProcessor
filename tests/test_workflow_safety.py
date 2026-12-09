@@ -5,55 +5,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.approval_matrix import ApprovalMatrixStore
-from app.activity_feed import ActivityFeedStore
-from app.companies import CompanyStore
-from app.invoice_lifecycle import InvoiceLifecycle, InvoiceLifecycleError
-from app.invoices import InvoiceStore
-from app.irj import IrjNumberGenerator
-from app.suppliers import SupplierStore
-from tests.test_api import client_for
-
-
-def _lifecycle(tmp_path: Path) -> tuple[InvoiceLifecycle, InvoiceStore, int]:
-    pdf = tmp_path / "invoice.pdf"
-    pdf.write_bytes(b"%PDF-1.7\n%%EOF")
-    store = InvoiceStore(tmp_path / "invoices.db")
-    record = store.add_from_outlook(
-        message={"id": "message-1"},
-        attachment={"id": "attachment-1", "name": "invoice.pdf"},
-        stored_path=pdf,
-    )
-    lifecycle = InvoiceLifecycle(
-        store,
-        IrjNumberGenerator(tmp_path / "irj.db"),
-        ActivityFeedStore(tmp_path / "activity.db"),
-        None,
-        companies_store=CompanyStore(tmp_path / "config.db"),
-        approval_matrix_store=ApprovalMatrixStore(tmp_path / "config.db"),
-        suppliers_store=SupplierStore(tmp_path / "config.db"),
-    )
-    return lifecycle, store, record.id
-
-
-def _confirm(lifecycle: InvoiceLifecycle, invoice_id: int, **overrides: object) -> object:
-    fields: dict[str, object] = {
-        "company": "Acme Trading Ltd",
-        "supplier": "Supplier Ltd",
-        "supplier_invoice_number": "INV-1",
-        "purchase_order_number": None,
-        "invoice_date": "2026-08-31",
-        "invoice_value": 100.0,
-        "currency": "GBP",
-    }
-    fields.update(overrides)
-    return lifecycle.confirm_and_route(invoice_id, **fields)
+from app.invoice_lifecycle import InvoiceLifecycleError
+from tests.helpers import client_for, confirm_invoice, lifecycle_without_supplier_terms
 
 
 def test_failed_approval_move_returns_the_invoice_to_its_queue(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    lifecycle, store, invoice_id = _lifecycle(tmp_path)
+    lifecycle, store, invoice_id = lifecycle_without_supplier_terms(tmp_path)
     store.update_fields(
         invoice_id,
         status="Awaiting Approval 1",
@@ -77,11 +36,11 @@ def test_failed_approval_move_returns_the_invoice_to_its_queue(
 
 
 def test_confirm_refuses_an_invoice_already_past_review(tmp_path: Path) -> None:
-    lifecycle, store, invoice_id = _lifecycle(tmp_path)
+    lifecycle, store, invoice_id = lifecycle_without_supplier_terms(tmp_path)
     store.update_fields(invoice_id, status="Approved", irj_number="000001")
 
     with pytest.raises(InvoiceLifecycleError, match="not awaiting confirmation"):
-        _confirm(lifecycle, invoice_id)
+        confirm_invoice(lifecycle, invoice_id)
 
     assert store.get(invoice_id).status == "Approved"
 
@@ -89,13 +48,13 @@ def test_confirm_refuses_an_invoice_already_past_review(tmp_path: Path) -> None:
 def test_failed_stage_email_does_not_fail_the_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    lifecycle, store, invoice_id = _lifecycle(tmp_path)
+    lifecycle, store, invoice_id = lifecycle_without_supplier_terms(tmp_path)
 
     def failing_send(**kwargs: object) -> bool:
         raise RuntimeError("Graph is unavailable")
 
     monkeypatch.setattr("app.lifecycle.notifications.send_email_notification", failing_send)
-    registered = _confirm(lifecycle, invoice_id)  # the default route has emails
+    registered = confirm_invoice(lifecycle, invoice_id)  # the default route has emails
 
     record = lifecycle.register_in_sage(
         invoice_id, irj_number=str(registered.irj_number), recorded_by="Purchase Ledger"
@@ -110,7 +69,7 @@ def test_failed_stage_email_does_not_fail_the_step(
 
 
 def test_deleting_a_duplicate_that_another_invoice_points_at(tmp_path: Path) -> None:
-    lifecycle, store, original_id = _lifecycle(tmp_path)
+    lifecycle, store, original_id = lifecycle_without_supplier_terms(tmp_path)
     duplicate = store.add_from_outlook(
         message={"id": "message-2"},
         attachment={"id": "attachment-2", "name": "copy.pdf"},
@@ -187,7 +146,7 @@ def test_an_infinite_invoice_value_is_rejected(tmp_path: Path) -> None:
 
 
 def test_duplicate_check_matches_names_outside_ascii(tmp_path: Path) -> None:
-    lifecycle, store, first_id = _lifecycle(tmp_path)
+    lifecycle, store, first_id = lifecycle_without_supplier_terms(tmp_path)
     second = store.add_from_outlook(
         message={"id": "message-2"},
         attachment={"id": "attachment-2", "name": "again.pdf"},
