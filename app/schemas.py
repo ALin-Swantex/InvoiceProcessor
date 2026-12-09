@@ -93,7 +93,6 @@ class PaymentRequest(BaseModel):
     payment_date: str
     supplier_account_number: str | None = None
     payment_reference: str
-    payment_method: str | None = None
 
 
 class ReconciliationRequest(BaseModel):

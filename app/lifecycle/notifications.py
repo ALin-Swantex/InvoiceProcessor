@@ -6,10 +6,10 @@ from datetime import datetime, timedelta, timezone
 import os
 from zoneinfo import ZoneInfo
 
-from app.activity_feed import ROLE_APPROVER_1, ROLE_APPROVER_2
 from app.email_notifications import send_email_notification
 from app.invoices import InvoiceRecord
 from app.statuses import Status
+from app.lifecycle.common import approver_role, purchase_ledger_email
 from app.lifecycle.base import LifecycleBase
 
 
@@ -101,10 +101,7 @@ class NotificationStage(LifecycleBase):
             self._send_stage_email_once(
                 invoice.id,
                 "rejected_purchase_ledger",
-                recipient=os.environ.get(
-                    "PURCHASE_LEDGER_NOTIFICATION_EMAIL",
-                    "purchase-ledger@example.test",
-                ),
+                recipient=purchase_ledger_email(),
                 subject=f"Invoice ({invoice.original_filename}) rejected",
                 body=(
                     f"Invoice {invoice.irj_number or invoice.original_filename} "
@@ -199,7 +196,7 @@ class NotificationStage(LifecycleBase):
                 self.activity_feed.release_email_stage(anchor, stage)
                 self.activity_feed.add_event(
                     event_type="email_notification_failed",
-                    target_role=ROLE_APPROVER_1 if level == 1 else ROLE_APPROVER_2,
+                    target_role=approver_role(level),
                     message=f"Approval digest email failed: {error}",
                     invoice_id=anchor,
                 )
@@ -274,7 +271,7 @@ class NotificationStage(LifecycleBase):
                 self.activity_feed.add_event(
                     event_type="email_notification_failed",
                     target_role=(
-                        ROLE_APPROVER_1 if level == 1 else ROLE_APPROVER_2
+                        approver_role(level)
                     ),
                     message=f"Approval reminder email failed: {error}",
                     invoice_id=invoice.id,
@@ -289,7 +286,7 @@ class NotificationStage(LifecycleBase):
             )
             self.activity_feed.add_event(
                 event_type="approval_reminder_sent",
-                target_role=ROLE_APPROVER_1 if level == 1 else ROLE_APPROVER_2,
+                target_role=approver_role(level),
                 message=(
                     f"{'30-day on-hold' if on_hold else '7-day'} approval reminder "
                     f"sent to {recipient}."

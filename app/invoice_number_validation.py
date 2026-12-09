@@ -85,16 +85,14 @@ def near_miss_number_warnings(
     wanted = _alphanumeric(value or "")
     if len(wanted) < 4:
         return []
-    for source in sources:
-        if not source:
-            continue
-        name = Path(source).stem if source.lower().endswith(".pdf") else source
-        if wanted in _alphanumeric(name):
-            return []
-    for source in sources:
-        if not source:
-            continue
-        name = Path(source).stem if source.lower().endswith(".pdf") else source
+    names = {
+        source: Path(source).stem if source.lower().endswith(".pdf") else source
+        for source in sources
+        if source
+    }
+    if any(wanted in _alphanumeric(name) for name in names.values()):
+        return []
+    for source, name in names.items():
         # Invoice numbers keep their own '-', '.' and '/' ('INV-1007').
         for raw in re.findall(r"[A-Za-z0-9](?:[A-Za-z0-9./-]*[A-Za-z0-9])?", name):
             token = _alphanumeric(raw)

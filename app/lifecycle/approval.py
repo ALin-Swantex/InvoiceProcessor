@@ -3,14 +3,41 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import os
 
-from app.activity_feed import ROLE_APPROVER_1, ROLE_APPROVER_2
+from app.activity_feed import ROLE_APPROVER_2
 from app.company_folders import ON_HOLD_QUERIES_FOLDER, REJECTED_INVOICES_FOLDER
 from app.invoices import InvoiceRecord
 from app.statuses import Status, awaiting_approval, processing_approval
-from app.lifecycle.common import InvoiceLifecycleError, _append_history_entry
+from app.lifecycle.common import (
+    InvoiceLifecycleError,
+    _append_history_entry,
+    approval_timers,
+    approver_role,
+    purchase_ledger_email,
+)
 from app.lifecycle.base import LifecycleBase
+
+
+def _decision_fields(
+    invoice: InvoiceRecord,
+    level: int,
+    decision: str,
+    *,
+    now: str,
+    recorded_by: str,
+    comments: str | None,
+) -> dict[str, object]:
+    """Approver ``level``'s decision, with any comment added to their history."""
+    history = getattr(invoice, f"approver{level}_comments")
+    return {
+        f"approver{level}_decision": decision,
+        f"approver{level}_date": now,
+        f"approver{level}_comments": (
+            _append_history_entry(history, f"{recorded_by} {decision}", comments)
+            if comments
+            else history
+        ),
+    }
 
 
 class ApprovalStage(LifecycleBase):
@@ -89,24 +116,18 @@ class ApprovalStage(LifecycleBase):
 
             if decision == "rejected":
                 fields = {
-                    f"approver{level}_decision": "rejected",
-                    f"approver{level}_date": now,
-                    f"approver{level}_comments": (
-                        _append_history_entry(
-                            getattr(invoice, f"approver{level}_comments"),
-                            f"{recorded_by} rejected",
-                            comments,
-                        )
-                        if comments
-                        else getattr(invoice, f"approver{level}_comments")
+                    **_decision_fields(
+                        invoice,
+                        level,
+                        "rejected",
+                        now=now,
+                        recorded_by=recorded_by,
+                        comments=comments,
                     ),
                     "status": Status.REJECTED,
                     "hold_level": None,
                     "rejection_reason": comments,
-                    "approval_requested_at": None,
-                    "approval_reminder_sent_at": None,
-                    "approval_hold_started_at": None,
-                    "approval_hold_reminder_sent_at": None,
+                    **approval_timers(None),
                 }
                 self._move_pdf_in_sharepoint(
                     invoice, REJECTED_INVOICES_FOLDER, self._rejected_filename(invoice)
@@ -123,23 +144,17 @@ class ApprovalStage(LifecycleBase):
 
             if level == 1 and invoice.approver2_name:
                 fields = {
-                    "approver1_decision": "approved",
-                    "approver1_date": now,
-                    "approver1_comments": (
-                        _append_history_entry(
-                            invoice.approver1_comments,
-                            f"{recorded_by} approved",
-                            comments,
-                        )
-                        if comments
-                        else invoice.approver1_comments
+                    **_decision_fields(
+                        invoice,
+                        1,
+                        "approved",
+                        now=now,
+                        recorded_by=recorded_by,
+                        comments=comments,
                     ),
                     "status": Status.AWAITING_APPROVAL_2,
                     "hold_level": None,
-                    "approval_requested_at": now,
-                    "approval_reminder_sent_at": None,
-                    "approval_hold_started_at": None,
-                    "approval_hold_reminder_sent_at": None,
+                    **approval_timers(now),
                 }
                 self._move_pdf_in_sharepoint(
                     invoice,
@@ -169,23 +184,17 @@ class ApprovalStage(LifecycleBase):
                 return record
 
             fields = {
-                f"approver{level}_decision": "approved",
-                f"approver{level}_date": now,
-                f"approver{level}_comments": (
-                    _append_history_entry(
-                        getattr(invoice, f"approver{level}_comments"),
-                        f"{recorded_by} approved",
-                        comments,
-                    )
-                    if comments
-                    else getattr(invoice, f"approver{level}_comments")
+                **_decision_fields(
+                    invoice,
+                    level,
+                    "approved",
+                    now=now,
+                    recorded_by=recorded_by,
+                    comments=comments,
                 ),
                 "status": Status.APPROVED,
                 "hold_level": None,
-                "approval_requested_at": None,
-                "approval_reminder_sent_at": None,
-                "approval_hold_started_at": None,
-                "approval_hold_reminder_sent_at": None,
+                **approval_timers(None),
             }
             self._move_pdf_in_sharepoint(
                 invoice,
@@ -193,19 +202,12 @@ class ApprovalStage(LifecycleBase):
                 self._filed_filename(invoice),
             )
             record = commit_decision(**fields)
-            # Once fully approved, the Purchase Ledger team should receive an
-            # email notification where appropriate. Purchase Ledger isn't the one clicking approve here
-            # (an approver is), so -- unlike the PO-matched branch above, where
-            # Purchase Ledger performed the action themselves -- they need an
-            # actual email, not just an activity feed entry they'd have to go
-            # looking for.
+            # An approver, not Purchase Ledger, took this step, so Purchase
+            # Ledger gets an email rather than only an activity-feed entry.
             self._send_stage_email(
                 invoice_id,
                 "approved_for_payment",
-                recipient=os.environ.get(
-                    "PURCHASE_LEDGER_NOTIFICATION_EMAIL",
-                    "purchase-ledger@example.test",
-                ),
+                recipient=purchase_ledger_email(),
                 subject=f"Invoice ({invoice.original_filename}) fully approved",
                 body=(
                     f"Invoice {invoice.irj_number} ({invoice.supplier}) has completed "
@@ -268,14 +270,11 @@ class ApprovalStage(LifecycleBase):
                 f"{recorded_by} resolved approval query",
                 resolution_notes or "Resolved without additional notes.",
             ),
-            approval_requested_at=datetime.now(timezone.utc).isoformat(),
-            approval_reminder_sent_at=None,
-            approval_hold_started_at=None,
-            approval_hold_reminder_sent_at=None,
+            **approval_timers(datetime.now(timezone.utc).isoformat()),
         )
         self.activity_feed.add_event(
             event_type="approval_resumed",
-            target_role=ROLE_APPROVER_1 if level == 1 else ROLE_APPROVER_2,
+            target_role=approver_role(level),
             message=(
                 f"Invoice {invoice.irj_number}: query resolved by {recorded_by}; "
                 f"awaiting {invoice.approver1_name if level == 1 else invoice.approver2_name} again."

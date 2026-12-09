@@ -63,7 +63,6 @@ async function collectDomesticPayment(invoice) {
     payment_date: document.getElementById("payment-date").value,
     supplier_account_number: account.value || null,
     payment_reference: document.getElementById("payment-reference").value,
-    payment_method: method.value,
   }));
 }
 

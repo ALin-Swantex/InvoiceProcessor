@@ -14,11 +14,9 @@ from app.invoices import InvoiceRecord, InvoiceStore
 # the amount matches too does extraction cancel it as a duplicate on its own
 # (InvoiceLifecycle._cancel_sure_duplicate), which keeps the record.
 #
-# That primary key relies on Purchase Ledger having typed a supplier
-# invoice number in at confirmation time. AI extraction is currently a
-# placeholder (nothing is auto-filled), so it's easy to confirm an invoice
-# with that field left blank -- in which case the primary key check has
-# nothing reliable to compare and is skipped. To avoid silently missing an
+# That primary key needs a supplier invoice number. When the invoice has
+# none (extraction found none and Purchase Ledger left it blank), the
+# primary key check has nothing reliable to compare and is skipped. To avoid silently missing an
 # obvious duplicate in that situation (e.g. the exact same PDF confirmed
 # twice, or the same source email attachment processed twice), a secondary
 # check compares the underlying source file identity instead: same company
@@ -40,8 +38,7 @@ class DuplicateMatch:
     irj_number: str | None
     status: str
     invoice_value: float | None
-    invoice_date: str | None
-    match_basis: str = "supplier invoice number"
+    match_basis: str
 
 
 def duplicate_reference(invoice_id: int, irj_number: str | None) -> str:
@@ -106,6 +103,5 @@ def _match(candidate: InvoiceRecord | None, basis: str) -> DuplicateMatch | None
         irj_number=candidate.irj_number,
         status=candidate.status,
         invoice_value=candidate.invoice_value,
-        invoice_date=candidate.invoice_date,
         match_basis=basis,
     )

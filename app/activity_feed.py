@@ -56,8 +56,7 @@ class ActivityEvent:
 class ActivityFeedStore:
     """A lightweight, append-only event log used to drive the frontend's
     toast notification system (e.g. "Approver 1 has a new invoice awaiting
-    approval"). This is a local development stand-in for a real
-    notification channel (e.g. Microsoft Graph sendMail or Teams webhook)."""
+    approval"). Emails are sent separately (app/email_notifications.py)."""
 
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path

@@ -19,6 +19,7 @@ from app.companies import CompanyStore
 from app.company_folders import (
     FLAGGED_INVOICES_FOLDER,
     ON_HOLD_QUERIES_FOLDER,
+    REJECTED_INVOICES_FOLDER,
     CompanyFolderStructure,
 )
 from app.document_classification import (
@@ -198,6 +199,25 @@ class LifecycleBase:
                         invoice, destination, filename or self._filed_filename(invoice)
                     )
             return save(status=status, **fields)
+
+    def _reject(
+        self, invoice: InvoiceRecord, reason: str, *, message: str, **fields: object
+    ) -> InvoiceRecord:
+        """File ``invoice`` as Rejected for ``reason``, log ``message`` for
+        Purchase Ledger and email them."""
+        record = self._transition(
+            invoice,
+            Status.REJECTED,
+            folder=REJECTED_INVOICES_FOLDER,
+            filename=self._rejected_filename(invoice),
+            rejection_reason=reason,
+            **fields,
+        )
+        self._log_purchase_ledger(
+            event_type="rejected", message=message, invoice_id=invoice.id
+        )
+        self._notify_purchase_ledger_rejection(record)
+        return record
 
     @staticmethod
     def _as_utc(value: str | datetime | None) -> datetime | None:

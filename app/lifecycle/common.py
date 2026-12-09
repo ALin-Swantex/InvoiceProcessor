@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+import os
 import sqlite3
 from zoneinfo import ZoneInfo
 
+from app.activity_feed import ROLE_APPROVER_1, ROLE_APPROVER_2
 from app.statuses import Status
 
 
@@ -25,9 +27,10 @@ AUTO_CONFIRM_ACTOR = "AI auto-confirm"
 DUPLICATE_CHECK_ACTOR = "Automatic duplicate check"
 
 # The company SharePoint folder (a CompanyFolderStructure attribute) for each
-# status. Awaiting AI Extraction (the Incoming folder) and Awaiting Sage
-# Registration (depends on the invoice type) are handled in _folder_for_status;
-# statuses not listed here have no folder to move to.
+# status. _folder_for_status handles the rest: Awaiting AI Extraction (the
+# Incoming folder), PO queries (the central On Hold - Queries folder) and the
+# registration statuses (PO Match for a PO invoice, Nominal Invoices for Sage);
+# statuses with no folder at all keep the PDF where it is.
 STATUS_FOLDERS = {
     Status.AWAITING_PO_MATCHING: "po_match",
     Status.AWAITING_APPROVAL_1: "nominal_approver_1",
@@ -72,6 +75,27 @@ def default_po_registration(company: str) -> str:
 
 class InvoiceExtractionUnavailableError(InvoiceLifecycleError):
     pass
+
+
+def purchase_ledger_email() -> str:
+    return os.environ.get(
+        "PURCHASE_LEDGER_NOTIFICATION_EMAIL", "purchase-ledger@example.test"
+    )
+
+
+def approver_role(level: int) -> str:
+    return ROLE_APPROVER_1 if level == 1 else ROLE_APPROVER_2
+
+
+def approval_timers(requested_at: str | None) -> dict[str, object]:
+    """The approval reminder fields: reset for a new wait that started at
+    ``requested_at``, or cleared (None) when the invoice leaves approval."""
+    return {
+        "approval_requested_at": requested_at,
+        "approval_reminder_sent_at": None,
+        "approval_hold_started_at": None,
+        "approval_hold_reminder_sent_at": None,
+    }
 
 
 def _append_history_entry(

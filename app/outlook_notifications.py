@@ -27,10 +27,6 @@ CREATE INDEX IF NOT EXISTS idx_outlook_notifications_status
 ON outlook_notifications(status, received_at);
 """
 
-# No dedicated claim-timestamp column exists (and the schema must not change),
-# so the claim time is recorded inside the JSON ``payload`` column, which the
-# application never reads back. Rows claimed before this field existed fall
-# back to ``received_at`` when deciding whether they are stale.
 DEFAULT_MAX_ATTEMPTS = 5
 
 
@@ -139,6 +135,11 @@ class OutlookNotificationStore:
             if row is None:
                 connection.commit()
                 return None
+            # No dedicated claim-timestamp column exists (and the schema must
+            # not change), so the claim time is recorded inside the JSON
+            # ``payload`` column, which the application never reads back. Rows
+            # claimed before this field existed fall back to ``received_at``
+            # when deciding whether they are stale.
             updated = connection.execute(
                 """
                 UPDATE outlook_notifications

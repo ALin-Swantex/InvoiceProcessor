@@ -177,7 +177,6 @@ class PaymentStage(LifecycleBase):
         payment_date: str,
         payment_reference: str | None,
         supplier_account_number: str | None = None,
-        payment_method: str | None = None,
         recorded_by: str | None = None,
     ) -> InvoiceRecord:
         invoice = self._require_invoice(invoice_id)

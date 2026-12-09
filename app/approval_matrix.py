@@ -11,12 +11,12 @@ ALL_COMPANIES = "*"
 
 # ---------------------------------------------------------------------------
 # Approval Matrix — admin-maintained routing rules mapping (company,
-# supplier) to Approver 1 and an optional Approver 2. SQLite-backed today;
-# see app/config_db.py docstring for the intended SharePoint List swap.
+# supplier) to Approver 1 and an optional Approver 2. This SQLite store is
+# for tests and demo mode; production uses PostgreSQL (postgres_config.py).
 #
-# If a supplier is not on the matrix for the invoiced company, the invoice
-# must be flagged for manual review rather than automatically sent to
-# somebody -- see InvoiceLifecycle.confirm_and_route.
+# If a nominal invoice's supplier is not on the matrix for its company, the
+# invoice is flagged for manual review rather than sent to somebody -- see
+# InvoiceLifecycle.register_in_sage.
 # ---------------------------------------------------------------------------
 
 

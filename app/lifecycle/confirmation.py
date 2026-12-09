@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
-import os
 
 from app.activity_feed import ROLE_APPROVER_1, ROLE_PURCHASING
 from app.company_folders import REJECTED_INVOICES_FOLDER
@@ -23,6 +22,8 @@ from app.lifecycle.common import (
     InvoiceLifecycleError,
     _append_history_entry,
     _is_unique_violation,
+    approval_timers,
+    purchase_ledger_email,
 )
 from app.lifecycle.base import LifecycleBase
 from app.irj import is_irj_number
@@ -283,13 +284,7 @@ class ConfirmationStage(LifecycleBase):
                     )
                     self._move_to_flagged(invoice)
                     record = save_claimed(
-                        company=company,
-                        supplier=supplier,
-                        supplier_invoice_number=supplier_invoice_number,
-                        po_number=purchase_order_number or None,
-                        invoice_date=invoice_date,
-                        invoice_value=invoice_value,
-                        currency=currency,
+                        **submitted_fields,
                         status=Status.NEEDS_REVIEW,
                         review_return_status=None,
                         duplicate_of_invoice_id=duplicate.invoice_id,
@@ -343,10 +338,7 @@ class ConfirmationStage(LifecycleBase):
                         defer_irj=manual_irj,
                         purchase_order_number=purchase_order_number,
                         po_matching_folder=company_profile.po_matching_folder,
-                        purchase_ledger_recipient=os.environ.get(
-                            "PURCHASE_LEDGER_NOTIFICATION_EMAIL",
-                            "purchase-ledger@example.test",
-                        ),
+                        purchase_ledger_recipient=purchase_ledger_email(),
                         po_registration_status=PO_REGISTRATION_STATUSES[
                             self._po_registration(company)
                         ],
@@ -358,13 +350,7 @@ class ConfirmationStage(LifecycleBase):
             self._move_pdf_in_sharepoint(invoice, decision.destination_folder, decision.destination_filename)
 
             base_fields: dict[str, object] = {
-                "company": company,
-                "supplier": supplier,
-                "supplier_invoice_number": supplier_invoice_number,
-                "po_number": purchase_order_number or None,
-                "invoice_date": invoice_date,
-                "invoice_value": invoice_value,
-                "currency": currency,
+                **submitted_fields,
                 "irj_number": irj_number,
                 "duplicate_of_invoice_id": None,
                 "review_return_status": None,
@@ -486,8 +472,9 @@ class ConfirmationStage(LifecycleBase):
             raise InvoiceLifecycleError("Describe the query.")
         if "@" not in recipient or any(character.isspace() for character in recipient):
             raise InvoiceLifecycleError("Enter the email address to send the query to.")
-        # A query puts the invoice and its PDF on hold (PO Invoices/On hold)
-        # until it is matched, which approves it for payment, or rejected.
+        # A query puts the invoice and its PDF on hold (the central On Hold -
+        # Queries folder) until it is matched, which approves it for payment,
+        # or rejected.
         query_details = f"{query}\nSent to: {recipient}"
         if query_category:
             query_details = f"{query_details} · Category: {query_category}"
@@ -676,10 +663,7 @@ class ConfirmationStage(LifecycleBase):
             approver2_name=entry.approver2.name if entry.approver2 else None,
             approver2_email=entry.approver2.email if entry.approver2 else None,
             review_reason=None,
-            approval_requested_at=now,
-            approval_reminder_sent_at=None,
-            approval_hold_started_at=None,
-            approval_hold_reminder_sent_at=None,
+            **approval_timers(now),
         )
         self._send_stage_email(
             invoice_id,
@@ -744,23 +728,14 @@ class ConfirmationStage(LifecycleBase):
             )
         if not reason.strip():
             raise InvoiceLifecycleError("A rejection reason is required.")
-        record = self._transition(
+        return self._reject(
             invoice,
-            Status.REJECTED,
-            folder=REJECTED_INVOICES_FOLDER,
-            filename=self._rejected_filename(invoice),
-            rejection_reason=reason.strip(),
-        )
-        self._log_purchase_ledger(
-            event_type="rejected",
+            reason.strip(),
             message=(
                 f"Invoice {invoice.irj_number or invoice.original_filename} "
                 f"rejected by {recorded_by}: {reason.strip()}"
             ),
-            invoice_id=invoice_id,
         )
-        self._notify_purchase_ledger_rejection(record)
-        return record
 
     def cancel_confirmed_duplicate(
         self, invoice_id: int, *, recorded_by: str

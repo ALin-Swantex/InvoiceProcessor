@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.company_folders import REJECTED_INVOICES_FOLDER, statement_company_folder
+from app.company_folders import statement_company_folder
 from app.invoices import InvoiceRecord
 from app.sharepoint import SharePointError
 from app.statuses import TERMINAL_STATUSES, Status
@@ -174,28 +174,19 @@ class ReviewStage(LifecycleBase):
 
         if not reason or not reason.strip():
             raise InvoiceLifecycleError("A rejection reason is required.")
-        record = self._transition(
+        return self._reject(
             invoice,
-            Status.REJECTED,
-            folder=REJECTED_INVOICES_FOLDER,
-            filename=self._rejected_filename(invoice),
-            rejection_reason=reason.strip(),
+            reason.strip(),
+            message=(
+                f"Invoice {invoice.irj_number or invoice.original_filename} "
+                f"rejected during review by {recorded_by}: {reason.strip()}"
+            ),
             review_reason=None,
             review_return_status=None,
             hold_reason=_append_history_entry(
                 invoice.hold_reason, f"{recorded_by} rejected flagged review", flag
             ),
         )
-        self._log_purchase_ledger(
-            event_type="rejected",
-            message=(
-                f"Invoice {invoice.irj_number or invoice.original_filename} "
-                f"rejected during review by {recorded_by}: {reason.strip()}"
-            ),
-            invoice_id=invoice_id,
-        )
-        self._notify_purchase_ledger_rejection(record)
-        return record
 
     def reject_flagged_invoice(
         self, invoice_id: int, *, reason: str, recorded_by: str
@@ -207,12 +198,13 @@ class ReviewStage(LifecycleBase):
             )
         if not reason.strip():
             raise InvoiceLifecycleError("A rejection reason is required.")
-        record = self._transition(
+        return self._reject(
             invoice,
-            Status.REJECTED,
-            folder=REJECTED_INVOICES_FOLDER,
-            filename=self._rejected_filename(invoice),
-            rejection_reason=reason.strip(),
+            reason.strip(),
+            message=(
+                f"Flagged invoice {invoice.irj_number or invoice.original_filename} "
+                f"rejected by {recorded_by}: {reason.strip()}"
+            ),
             review_reason=None,
             review_return_status=None,
             hold_reason=_append_history_entry(
@@ -221,16 +213,6 @@ class ReviewStage(LifecycleBase):
                 invoice.review_reason or "No reason recorded.",
             ),
         )
-        self._log_purchase_ledger(
-            event_type="rejected",
-            message=(
-                f"Flagged invoice {invoice.irj_number or invoice.original_filename} "
-                f"rejected by {recorded_by}: {reason.strip()}"
-            ),
-            invoice_id=invoice_id,
-        )
-        self._notify_purchase_ledger_rejection(record)
-        return record
 
     def delete_invoice(self, invoice_id: int, *, recorded_by: str) -> None:
         invoice = self._require_invoice(invoice_id)

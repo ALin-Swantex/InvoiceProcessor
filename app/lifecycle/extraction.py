@@ -7,7 +7,6 @@ import logging
 import os
 from pathlib import Path
 
-from app.activity_feed import ROLE_PURCHASE_LEDGER
 from app.ai_extraction import (
     ExtractionConfigurationError,
     ExtractionResult,
@@ -52,11 +51,8 @@ class ExtractionStage(LifecycleBase):
             raise InvoiceLifecycleError(
                 "AI extraction may only run while an invoice is awaiting extraction."
             )
-        # "The PDF cannot be read" is a scenario the system must handle sensibly
-        # rather than crash on. Once real AI extraction (Azure Document
-        # Intelligence) is wired into run_ai_extraction, a corrupt/unreadable
-        # PDF should flag the invoice for review, not raise an unhandled
-        # error and stall the pipeline.
+        # An unreadable PDF is flagged for review rather than stalling the
+        # pipeline; only an unavailable extraction service is retried.
         try:
             local_classification = self.classification_runner(
                 Path(invoice.stored_path)
@@ -198,44 +194,40 @@ class ExtractionStage(LifecycleBase):
                 extracted_fields, sort_keys=True, separators=(",", ":")
             ),
         }
+        outcome = {
+            **extracted_fields,
+            **extraction_metadata,
+            "invoice_type": invoice_type,
+            "ai_confidence": result.confidence,
+            "ai_field_confidences": result.field_confidences_json(),
+            "document_type": "invoice",
+            "document_classification_confidence": (
+                result.document_classification_confidence
+            ),
+            "document_classification_reason": result.document_classification_reason,
+            "status": Status.NEEDS_REVIEW,
+            "review_return_status": None,
+        }
 
         if result.needs_review or warnings:
             warning_text = "\n".join(warnings)
             record = self._save_extraction_outcome(
                 invoice,
-                company=company,
-                supplier=supplier,
-                supplier_invoice_number=result.supplier_invoice_number,
-                po_number=result.purchase_order_number,
-                invoice_type=invoice_type,
-                invoice_date=result.invoice_date,
-                invoice_value=result.invoice_value,
-                currency=result.currency,
-                ai_confidence=result.confidence,
-                ai_field_confidences=result.field_confidences_json(),
+                **outcome,
                 ai_review_warnings=warning_text,
-                document_type="invoice",
-                document_classification_confidence=(
-                    result.document_classification_confidence
-                ),
-                document_classification_reason=result.document_classification_reason,
-                status=Status.NEEDS_REVIEW,
                 duplicate_of_invoice_id=(
                     duplicate.invoice_id if duplicate is not None else None
                 ),
-                review_return_status=None,
                 review_reason=warning_text or "Purchase Ledger must confirm invoice details.",
                 routing_explanation=(
                     "Automatic routing paused because extraction validation "
                     "produced review warnings."
                 ),
-                **extraction_metadata,
             )
-            self.activity_feed.add_event(
+            self._log_purchase_ledger(
                 event_type=(
                     "possible_duplicate" if duplicate is not None else "needs_review"
                 ),
-                target_role=ROLE_PURCHASE_LEDGER,
                 message=(
                     (
                         f"Invoice {invoice.original_filename} looks like a possible "
@@ -262,31 +254,14 @@ class ExtractionStage(LifecycleBase):
         # no warnings, no duplicate, company and supplier known.
         record = self._save_extraction_outcome(
             invoice,
-            company=company,
-            supplier=supplier,
-            supplier_invoice_number=result.supplier_invoice_number,
-            po_number=result.purchase_order_number,
-            invoice_type=invoice_type,
-            invoice_date=result.invoice_date,
-            invoice_value=result.invoice_value,
-            currency=result.currency,
-            ai_confidence=result.confidence,
-            ai_field_confidences=result.field_confidences_json(),
+            **outcome,
             ai_review_warnings=None,
-            document_type="invoice",
-            document_classification_confidence=(
-                result.document_classification_confidence
-            ),
-            document_classification_reason=result.document_classification_reason,
-            status=Status.NEEDS_REVIEW,
             duplicate_of_invoice_id=None,
-            review_return_status=None,
             review_reason="Awaiting Purchase Ledger confirmation.",
             routing_explanation=(
                 f"AI suggested the {'PO Matching' if result.purchase_order_number else 'nominal'} "
                 "route; Purchase Ledger confirmation is required before filing."
             ),
-            **extraction_metadata,
         )
         # PO invoices are always confirmed by Purchase Ledger, by hand.
         if self._auto_confirm_enabled() and not result.purchase_order_number:
@@ -333,8 +308,8 @@ class ExtractionStage(LifecycleBase):
     ) -> InvoiceRecord:
         """Route a confident invoice on without waiting for Purchase Ledger.
 
-        confirm_and_route repeats the duplicate, invoice-number and approver
-        checks. If any of them refuses, or routing fails unexpectedly (a
+        confirm_and_route repeats the duplicate and invoice-number checks. If
+        either refuses, or routing fails unexpectedly (a
         database or SharePoint error), the invoice simply stays in Needs
         Review with the reason, exactly as when auto-confirm is off: the
         upload or email that brought it in still succeeds."""
@@ -361,9 +336,8 @@ class ExtractionStage(LifecycleBase):
             if held is None:
                 # Someone else (a manual confirm) moved it on meanwhile.
                 return self._require_invoice(record.id)
-            self.activity_feed.add_event(
+            self._log_purchase_ledger(
                 event_type="needs_review",
-                target_role=ROLE_PURCHASE_LEDGER,
                 message=(
                     f"Invoice {record.original_filename} could not be confirmed "
                     "automatically and needs manual confirmation."

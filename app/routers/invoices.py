@@ -690,7 +690,6 @@ def pay_invoice(
         payment_date=request.payment_date,
         supplier_account_number=request.supplier_account_number,
         payment_reference=request.payment_reference,
-        payment_method=request.payment_method,
         recorded_by=user.display_name,
     )
 

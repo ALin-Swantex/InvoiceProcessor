@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from app.lifecycle.approval import ApprovalStage
 from app.lifecycle.common import (
-    AUTO_CONFIRM_ACTOR,
-    STATUS_FOLDERS,
     InvoiceExtractionUnavailableError,
     InvoiceLifecycleError,
     _is_unique_violation,
@@ -21,8 +19,6 @@ from app.lifecycle.payment import PaymentStage
 from app.lifecycle.review import ReviewStage
 
 __all__ = [
-    "AUTO_CONFIRM_ACTOR",
-    "STATUS_FOLDERS",
     "InvoiceExtractionUnavailableError",
     "InvoiceLifecycle",
     "InvoiceLifecycleError",
