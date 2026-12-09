@@ -42,6 +42,7 @@ class CompanyFolderStructure:
     approved_bacs: str
     approved_bankline: str
     approved_foreign_poa: str
+    approved_con: str
     paid: str
     reconciled: str
 
@@ -72,6 +73,7 @@ class CompanyFolderStructure:
             approved_bacs=child("Approved for payment/BACS"),
             approved_bankline=child("Approved for payment/BANKLINE"),
             approved_foreign_poa=child("Approved for payment/FOREIGN POA"),
+            approved_con=child("Approved for payment/CONTRA"),
             paid=child("Paid"),
             reconciled=child("Reconciled"),
         )

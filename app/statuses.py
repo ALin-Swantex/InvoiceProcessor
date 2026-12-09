@@ -30,6 +30,8 @@ class Status:
     APPROVED_BACS = "Approved for Payment - BACS"
     APPROVED_BANKLINE = "Approved for Payment - Bankline"
     APPROVED_FOREIGN_POA = "Approved for Payment - Foreign POA"
+    # Settled by contra against the supplier's customer account (CON).
+    APPROVED_CON = "Approved for Payment - CON"
     # Older records only; current code routes foreign payments to
     # APPROVED_FOREIGN_POA.
     FOREIGN_AWAITING_ALLOCATION = "Foreign Payment / Awaiting Allocation"

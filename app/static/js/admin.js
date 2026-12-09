@@ -459,6 +459,7 @@ document.getElementById("admin-company-root-folder").addEventListener("change", 
     ["Approved — BACS", structure.approved_bacs],
     ["Approved — BANKLINE", structure.approved_bankline],
     ["Approved — FOREIGN POA", structure.approved_foreign_poa],
+    ["Approved — CONTRA", structure.approved_con],
     ["Paid", structure.paid],
     ["Reconciled", structure.reconciled],
   ];

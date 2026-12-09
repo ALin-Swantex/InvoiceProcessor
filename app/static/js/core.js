@@ -17,6 +17,7 @@ const SECTION_STATUSES = {
   "payment-bacs": ["Approved for Payment - BACS"],
   "payment-bankline": ["Approved for Payment - Bankline"],
   "payment-foreign-poa": ["Approved for Payment - Foreign POA", "Foreign Payment / Awaiting Allocation"],
+  "payment-con": ["Approved for Payment - CON"],
   "reconciliation": ["Paid / Awaiting Bank Reconciliation"],
   "complete": ["Reconciled / Complete", "Statement Filed"],
   "rejected": ["Rejected", "Cancelled - Duplicate", "Not an Invoice"],
@@ -27,8 +28,8 @@ const SECTION_STATUSES = {
 // shown to the admin role. Every other tab maps 1:1 onto
 // MANUAL_VS_AUTOMATED.md's manual decision steps.
 const ROLE_TABS = {
-  "admin": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "approver1", "approver2", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "reconciliation", "complete", "rejected", "customs-documents", "admin"],
-  "purchase_ledger": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "reconciliation", "complete", "rejected", "customs-documents"],
+  "admin": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "approver1", "approver2", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents", "admin"],
+  "purchase_ledger": ["search", "incoming", "statements", "needs-review", "po-matching", "sage-registration", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents"],
   "approver1": ["search", "statements", "approver1", "on-hold"],
   "approver2": ["search", "statements", "approver2", "on-hold"],
   "purchasing": ["search", "statements", "po-matching"],

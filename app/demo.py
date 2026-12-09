@@ -178,6 +178,10 @@ def _sample_invoices(approver1_email: str, approver2_email: str) -> list[tuple[s
             company=acme, supplier="Bright Paper Co", irj_number="004518",
             payment_method="Bankline", invoice_value=640.0, currency="GBP",
         )),
+        (Status.APPROVED_CON, dict(
+            company=north, supplier="Supplier Ltd", irj_number="004525",
+            payment_method="CON", invoice_value=430.0, currency="GBP",
+        )),
         (Status.PAID, dict(
             company=acme, supplier="Bright Paper Co", irj_number="004519",
             payment_date="2026-11-10", paid_by="Purchase Ledger",

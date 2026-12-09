@@ -113,6 +113,11 @@ class PaymentRouteRequest(BaseModel):
     route: str
 
 
+class ContraMarkOffRequest(BaseModel):
+    contra_date: str
+    notes: str | None = None
+
+
 class RejectInvoiceRequest(BaseModel):
     reason: str
 

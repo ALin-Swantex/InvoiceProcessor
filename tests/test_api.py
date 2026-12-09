@@ -153,6 +153,8 @@ def test_invoice_review_interface_contains_required_sections(tmp_path) -> None:
     assert has('data-tab="payment-bacs"')
     assert has('data-tab="payment-bankline"')
     assert has('data-tab="payment-foreign-poa"')
+    assert has('data-tab="payment-con"')
+    assert has("/api/invoices/${id}/mark-contra")
     assert has("Appeared on bank statement")
     assert has("Marked reconciled")
     assert has("Uploaded '${record.original_filename}' to ${destination}.")

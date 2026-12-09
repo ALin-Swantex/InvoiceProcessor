@@ -24,10 +24,11 @@ class PaymentStage(LifecycleBase):
             "bacs": (Status.APPROVED_BACS, "BACS"),
             "bankline": (Status.APPROVED_BANKLINE, "Bankline"),
             "foreign_poa": (Status.APPROVED_FOREIGN_POA, "Foreign POA"),
+            "con": (Status.APPROVED_CON, "CON"),
         }
         if route not in routes:
             raise InvoiceLifecycleError(
-                "Payment route must be BACS, Bankline, or Foreign POA."
+                "Payment route must be BACS, Bankline, Foreign POA or CON."
             )
         status, payment_method = routes[route]
         record = self._transition(
@@ -77,6 +78,7 @@ class PaymentStage(LifecycleBase):
             "bankline": "bankline",
             "foreign poa": "foreign_poa",
             "foreign": "foreign_poa",
+            "con": "con",
         }
         return aliases.get(normalized)
 
@@ -207,6 +209,48 @@ class PaymentStage(LifecycleBase):
         self._log_purchase_ledger(
             event_type="paid",
             message=f"Invoice {invoice.irj_number} paid; awaiting bank reconciliation.",
+            invoice_id=invoice_id,
+        )
+        return record
+
+    def mark_contra_off(
+        self,
+        invoice_id: int,
+        *,
+        contra_date: str,
+        notes: str | None,
+        recorded_by: str,
+    ) -> InvoiceRecord:
+        """Record that a CON invoice has been set off by contra. It then waits
+        for bank reconciliation like any paid invoice."""
+        invoice = self._require_invoice(invoice_id)
+        if invoice.status != Status.APPROVED_CON:
+            raise InvoiceLifecycleError(
+                f"Only an invoice in the CON payment section can be marked off "
+                f"(status: {invoice.status})."
+            )
+        if not contra_date.strip():
+            raise InvoiceLifecycleError("A contra date is required.")
+        record = self._transition(
+            invoice,
+            Status.PAID,
+            payment_date=contra_date.strip(),
+            payment_method="CON",
+            paid_by=recorded_by,
+            hold_reason=(
+                _append_history_entry(
+                    invoice.hold_reason, f"{recorded_by} marked off by contra", notes
+                )
+                if notes and notes.strip()
+                else invoice.hold_reason
+            ),
+        )
+        self._log_purchase_ledger(
+            event_type="paid",
+            message=(
+                f"Invoice {invoice.irj_number} marked off by contra; awaiting bank "
+                "reconciliation."
+            ),
             invoice_id=invoice_id,
         )
         return record

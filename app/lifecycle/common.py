@@ -38,6 +38,7 @@ STATUS_FOLDERS = {
     Status.APPROVED_BACS: "approved_bacs",
     Status.APPROVED_BANKLINE: "approved_bankline",
     Status.APPROVED_FOREIGN_POA: "approved_foreign_poa",
+    Status.APPROVED_CON: "approved_con",
     Status.PAID: "paid",
     Status.RECONCILED: "reconciled",
 }

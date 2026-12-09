@@ -31,6 +31,7 @@ from app.schemas import (
     ROLES_PURCHASE_LEDGER_ADMIN,
     ApprovalDecisionRequest,
     ConfirmationRequest,
+    ContraMarkOffRequest,
     FlagReviewRequest,
     ForeignAllocationRequest,
     InvoiceConfirmRequest,
@@ -690,6 +691,22 @@ def pay_invoice(
         supplier_account_number=request.supplier_account_number,
         payment_reference=request.payment_reference,
         payment_method=request.payment_method,
+        recorded_by=user.display_name,
+    )
+
+
+@router.post("/api/invoices/{invoice_id}/mark-contra")
+def mark_contra_off(
+    http_request: Request,
+    invoice_id: int,
+    request: ContraMarkOffRequest,
+    user: User = Depends(require_role(*ROLES_PURCHASE_LEDGER_ADMIN)),
+) -> dict[str, object]:
+    return lifecycle_action(
+        get_lifecycle(http_request.app).mark_contra_off,
+        invoice_id,
+        contra_date=request.contra_date,
+        notes=request.notes,
         recorded_by=user.display_name,
     )
 

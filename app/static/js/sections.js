@@ -385,6 +385,15 @@ const SECTIONS = [
     empty: ["No foreign payments due", "Foreign currency invoices awaiting payment or allocation will appear here."],
   },
   {
+    tab: "payment-con",
+    extraColumns: [PAYMENT_ROUTE_COLUMN],
+    actions: invoice => `
+      ${pdfLinkButton(invoice)}
+      <button data-action="mark-contra" data-id="${invoice.id}">Mark off</button>
+    `,
+    empty: ["No contra invoices to mark off", "Invoices from suppliers paid by contra (CON) will appear here."],
+  },
+  {
     tab: "reconciliation",
     extraColumns: [
       { label: "Payment date", value: i => formatUkDate(i.payment_date), className: "cell-date" },
@@ -650,6 +659,23 @@ const ROW_ACTIONS = {
     const payment = await collectDomesticPayment(invoice);
     if (!payment) return false;
     await invoiceAction(`/api/invoices/${id}/pay`, payment);
+  },
+
+  "mark-contra": async ({ id, subject }) => {
+    const contra = await formDialog({
+      context: subject,
+      title: "Mark off by contra",
+      confirmLabel: "Mark off",
+      fields: [
+        { name: "date", label: "Contra date", type: "date", value: localTodayIsoDate(), required: true },
+        { name: "notes", label: "Notes (optional)", multiline: true },
+      ],
+    });
+    if (contra === null || !contra.date) return false;
+    await invoiceAction(`/api/invoices/${id}/mark-contra`, {
+      contra_date: contra.date,
+      notes: contra.notes || null,
+    });
   },
 
   "reconcile": async ({ id, subject }) => {
