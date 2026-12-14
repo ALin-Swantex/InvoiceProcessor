@@ -1,0 +1,24 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "rehearsal-web",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": [
+        "/private/tmp/claude-501/s/282173724176/scratchpad/rehearsal/web.sh"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "demo",
+      "runtimeExecutable": "/opt/anaconda3/bin/python3",
+      "runtimeArgs": [
+        "-m",
+        "app.demo",
+        "--port",
+        "8001"
+      ],
+      "port": 8001
+    }
+  ]
+}
