@@ -1,18 +1,24 @@
 from __future__ import annotations
 
+import hashlib
 import os
+import uuid
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from threading import Lock
 from time import monotonic
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote
 
 import httpx
 
+from app.environment import project_path_from_environment
 from app.graph_http import GRAPH_BASE_URL, GraphSession
 from app.outlook_graph import OutlookSettings, default_token_provider
 from app.company_folders import FLAGGED_INVOICES_FOLDER, INCOMING_INVOICES_FOLDER
+
+if TYPE_CHECKING:
+    from app.invoices import InvoiceRecord
 
 
 
@@ -436,3 +442,41 @@ def sharepoint_client_from_environment() -> SharePointClient:
         sharepoint_settings_from_environment(),
         settings_from_environment(),
     )
+
+
+def cached_pdf_path(cache_directory: Path, item_id: str) -> Path:
+    # Named by the DriveItem ID, which survives moves and renames, and not by
+    # the item's own name: a long name pushes the file name past 255 bytes.
+    return cache_directory / f"{hashlib.sha256(item_id.encode('utf-8')).hexdigest()}.pdf"
+
+
+def local_invoice_pdf(
+    invoice: InvoiceRecord, client: SharePointClient | None
+) -> Path:
+    """The invoice's PDF on this machine.
+
+    SharePoint is the canonical store and the local file only a cache, so when
+    the stored path does not exist here (the database came from another
+    machine, or the cache was cleared) the PDF is downloaded again by its
+    DriveItem ID. Without an item or a client the stored path is returned
+    as it is, and callers treat a missing file as before."""
+    stored = Path(invoice.stored_path)
+    if stored.is_file() or not invoice.sharepoint_item_id or client is None:
+        return stored
+    cached = cached_pdf_path(
+        project_path_from_environment(
+            "SHAREPOINT_INVOICE_CACHE_DIR", "runtime_data/sharepoint_invoice_cache"
+        ),
+        invoice.sharepoint_item_id,
+    )
+    if not cached.is_file():
+        try:
+            content = client.download_item(invoice.sharepoint_item_id)
+        except httpx.HTTPError as error:  # network failure after the retries
+            raise SharePointError(f"SharePoint invoice download failed: {error}") from error
+        cached.parent.mkdir(parents=True, exist_ok=True)
+        # Write aside, then rename: a concurrent reader never sees half a file.
+        partial = cached.with_name(f"{cached.name}.{uuid.uuid4().hex}.part")
+        partial.write_bytes(content)
+        partial.replace(cached)
+    return cached

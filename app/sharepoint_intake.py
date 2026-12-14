@@ -12,7 +12,12 @@ from app.duplicates import duplicate_reference
 from app.invoice_lifecycle import InvoiceExtractionUnavailableError
 from app.invoices import InvoiceRecord
 from app.pdf_validation import InvalidPdfError, validate_pdf
-from app.sharepoint import SharePointClient, SharePointError
+from app.sharepoint import (
+    SharePointClient,
+    SharePointError,
+    cached_pdf_path,
+    local_invoice_pdf,
+)
 from app.statuses import Status
 
 
@@ -136,10 +141,7 @@ class SharePointIncomingMonitor:
             ) from error
 
         self.cache_directory.mkdir(parents=True, exist_ok=True)
-        cache_key = hashlib.sha256(item_id.encode("utf-8")).hexdigest()
-        # Not the item's own name: a long name pushes the cache file name past
-        # the 255-byte limit. Nothing reads the name back.
-        cached_path = self.cache_directory / f"{cache_key}.pdf"
+        cached_path = cached_pdf_path(self.cache_directory, item_id)
         cached_path.write_bytes(pdf_content)
 
         message = dict(source_message or {})
@@ -236,9 +238,9 @@ class SharePointIncomingMonitor:
         ):
             try:
                 candidate_digest = hashlib.sha256(
-                    Path(candidate.stored_path).read_bytes()
+                    local_invoice_pdf(candidate, self.client).read_bytes()
                 ).digest()
-            except OSError:
+            except (OSError, SharePointError):
                 continue
             if candidate_digest == content_digest:
                 return candidate

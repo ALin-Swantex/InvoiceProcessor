@@ -413,6 +413,49 @@ def test_statement_library_is_read_from_sharepoint(tmp_path) -> None:
     assert pdf.headers["content-type"] == "application/pdf"
 
 
+def test_invoice_pdf_is_fetched_from_sharepoint_when_not_on_this_machine(
+    tmp_path,
+) -> None:
+    # The database was filled on another machine (or the cache volume was
+    # rebuilt): the stored path does not exist here, but SharePoint has the PDF.
+    class FakeSharePointClient:
+        downloads = 0
+
+        def download_item(self, item_id: str) -> bytes:
+            assert item_id == "item-1"
+            self.downloads += 1
+            return VALID_PDF_BYTES
+
+    sharepoint = FakeSharePointClient()
+    invoices = InvoiceStore(tmp_path / "invoices.db")
+    invoice = invoices.add_from_outlook(
+        message={"id": "message-1"},
+        attachment={"id": "attachment-1", "name": "invoice.pdf", "sharepoint_item_id": "item-1"},
+        stored_path=tmp_path / "other-machine" / "invoice.pdf",
+    )
+    client = TestClient(
+        create_app(
+            invoice_store=invoices,
+            auth_store=AuthStore(tmp_path / "auth.db"),
+            companies_store=CompanyStore(tmp_path / "config.db"),
+            suppliers_store=SupplierStore(tmp_path / "config.db"),
+            approval_matrix_store=ApprovalMatrixStore(tmp_path / "config.db"),
+            activity_feed=ActivityFeedStore(tmp_path / "activity.db"),
+            notification_store=OutlookNotificationStore(tmp_path / "notifications.db"),
+            sharepoint_client=cast(SharePointClient, sharepoint),
+        )
+    )
+    _sign_in_purchase_ledger(client)
+
+    first = client.get(f"/api/invoices/{invoice.id}/pdf")
+    second = client.get(f"/api/invoices/{invoice.id}/pdf")
+
+    assert first.status_code == 200
+    assert first.content == VALID_PDF_BYTES
+    assert second.content == VALID_PDF_BYTES
+    assert sharepoint.downloads == 1  # the second view reads the local copy
+
+
 def _sign_in_purchase_ledger(client: TestClient) -> None:
     response = client.post(
         "/api/auth/login",

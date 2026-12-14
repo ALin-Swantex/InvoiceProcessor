@@ -381,6 +381,54 @@ def test_outlook_intake_flags_identical_pdf_before_extraction(
     ]
 
 
+class EarlierCopyInSharePointClient(FakeSharePointIncomingClient):
+    def download_item(self, item_id: str) -> bytes:
+        assert item_id == "earlier-sharepoint-item"
+        return VALID_PDF_BYTES
+
+
+def test_identical_pdf_is_flagged_when_the_earlier_copy_is_only_in_sharepoint(
+    tmp_path: Path,
+) -> None:
+    # The earlier invoice was registered on another machine, so its stored
+    # path does not exist here; SharePoint still has its PDF.
+    invoices = InvoiceStore(tmp_path / "invoices.db")
+    original = invoices.add_from_outlook(
+        message={"id": "earlier-message"},
+        attachment={
+            "id": "earlier-attachment",
+            "name": "original.pdf",
+            "sharepoint_item_id": "earlier-sharepoint-item",
+        },
+        stored_path=tmp_path / "other-machine" / "original.pdf",
+    )
+    monitor = SharePointIncomingMonitor(
+        cast(SharePointClient, EarlierCopyInSharePointClient()),
+        invoices,
+        cache_directory=tmp_path / "cache",
+        extraction_runner=lambda invoice_id: None,
+        activity_feed=ActivityFeedStore(tmp_path / "activity.db"),
+    )
+
+    duplicate = monitor.ingest_item(
+        {
+            "id": "new-sharepoint-item",
+            "name": "resent.pdf",
+            "size": len(VALID_PDF_BYTES),
+            "webUrl": "https://sharepoint.example/resent.pdf",
+        },
+        source_message={"id": "new-message"},
+        source_attachment={"id": "new-attachment", "name": "resent.pdf"},
+        content=VALID_PDF_BYTES,
+        event_type="outlook_intake",
+        check_identical_pdf=True,
+    )
+
+    assert duplicate is not None
+    assert duplicate.duplicate_of_invoice_id == original.id
+    assert "identical PDF content" in str(duplicate.review_reason)
+
+
 class FailingMoveSharePointIncomingClient(FakeSharePointIncomingClient):
     def move_to_folder(
         self, item_id: str, folder: str, filename: str

@@ -46,7 +46,7 @@ from app.schemas import (
     SageRegistrationRequest,
     StatementFileRequest,
 )
-from app.sharepoint import SharePointError
+from app.sharepoint import SharePointError, local_invoice_pdf
 from app.sharepoint_intake import SharePointIncomingMonitor
 from app.workflow import ConfirmedInvoice, RoutingValidationError, route_confirmed_invoice
 from app.irj import is_irj_number
@@ -431,7 +431,13 @@ def get_invoice_pdf(
 ) -> FileResponse:
     app = http_request.app
     invoice = invoice_for_user(app, invoice_id, user)
-    pdf_path = Path(invoice.stored_path)
+    try:
+        pdf_path = local_invoice_pdf(invoice, get_lifecycle(app).sharepoint_client)
+    except SharePointError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"The invoice PDF could not be fetched from SharePoint: {error}",
+        ) from error
     if not pdf_path.is_file():
         raise HTTPException(status_code=404, detail="Invoice PDF was not found.")
     return FileResponse(

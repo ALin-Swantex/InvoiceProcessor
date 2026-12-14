@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-from pathlib import Path
 
 from app.ai_extraction import (
     ExtractionConfigurationError,
@@ -17,6 +16,7 @@ from app.company_folders import CUSTOMS_DECLARATIONS_FOLDER, NOT_INVOICES_FOLDER
 from app.document_classification import DocumentClassification
 from app.duplicates import duplicate_reference, find_possible_duplicate
 from app.invoices import InvoiceRecord
+from app.sharepoint import SharePointError, local_invoice_pdf
 from app.invoice_number_validation import (
     invoice_number_warnings,
     near_miss_number_warnings,
@@ -40,7 +40,9 @@ class ExtractionStage(LifecycleBase):
             raise InvoiceLifecycleError(
                 "Document classification may only run before invoice extraction."
             )
-        classification = self.classification_runner(Path(document.stored_path))
+        classification = self.classification_runner(
+            local_invoice_pdf(document, self.sharepoint_client)
+        )
         if classification.document_type == "statement":
             return self._flag_detected_statement(document, classification)
         return document
@@ -51,16 +53,21 @@ class ExtractionStage(LifecycleBase):
             raise InvoiceLifecycleError(
                 "AI extraction may only run while an invoice is awaiting extraction."
             )
+        # SharePoint being unreachable is temporary, not an unreadable PDF.
+        try:
+            pdf_path = local_invoice_pdf(invoice, self.sharepoint_client)
+        except SharePointError as error:
+            raise InvoiceExtractionUnavailableError(
+                f"The PDF could not be fetched from SharePoint: {error}"
+            ) from error
         # An unreadable PDF is flagged for review rather than stalling the
         # pipeline; only an unavailable extraction service is retried.
         try:
-            local_classification = self.classification_runner(
-                Path(invoice.stored_path)
-            )
+            local_classification = self.classification_runner(pdf_path)
             result = (
                 None
                 if local_classification.document_type == "statement"
-                else self.extraction_runner(Path(invoice.stored_path))
+                else self.extraction_runner(pdf_path)
             )
         except (
             ExtractionConfigurationError,

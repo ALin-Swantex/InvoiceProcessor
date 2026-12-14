@@ -98,6 +98,46 @@ def _statement_lifecycle(tmp_path: Path):
     return lifecycle, store, document, sharepoint
 
 
+def test_extraction_reads_the_pdf_from_sharepoint_when_not_on_this_machine(
+    tmp_path: Path,
+) -> None:
+    # The invoice was registered on another machine: its stored path does not
+    # exist here, so the PDF must come from SharePoint, not be flagged unreadable.
+    class DownloadingSharePointClient(StatementSharePointClient):
+        def download_item(self, item_id: str) -> bytes:
+            assert item_id == "item-1"
+            return VALID_PDF_BYTES
+
+    store = InvoiceStore(tmp_path / "invoices.db")
+    document = store.add_from_outlook(
+        message={"id": "message-1"},
+        attachment={"id": "attachment-1", "name": "statement.pdf", "sharepoint_item_id": "item-1"},
+        stored_path=tmp_path / "other-machine" / "statement.pdf",
+    )
+    classified: list[bytes] = []
+
+    def classify(path: Path) -> DocumentClassification:
+        classified.append(path.read_bytes())
+        return DocumentClassification("statement", 0.95, "Statement indicators detected.")
+
+    lifecycle = InvoiceLifecycle(
+        store,
+        IrjNumberGenerator(tmp_path / "invoices.db"),
+        ActivityFeedStore(tmp_path / "activity.db"),
+        cast(SharePointClient, DownloadingSharePointClient()),
+        companies_store=CompanyStore(tmp_path / "config.db"),
+        approval_matrix_store=ApprovalMatrixStore(tmp_path / "config.db"),
+        suppliers_store=SupplierStore(tmp_path / "config.db"),
+        classification_runner=classify,
+    )
+
+    flagged = lifecycle.run_extraction(document.id)
+
+    assert classified == [VALID_PDF_BYTES]
+    assert flagged.document_type == "statement"
+    assert "could not be read" not in str(flagged.review_reason)
+
+
 def test_detected_statement_is_flagged_then_manually_filed(tmp_path: Path) -> None:
     lifecycle, store, document, sharepoint = _statement_lifecycle(tmp_path)
 
