@@ -425,6 +425,23 @@ class FakeIncomingClient:
         return value if isinstance(value, str) else None
 
 
+def test_incoming_monitor_registers_a_long_file_name(tmp_path: Path) -> None:
+    # The cache file is named from the item id alone, so a long name (here
+    # 200 characters) cannot push it past the file system's 255-byte limit.
+    store = InvoiceStore(tmp_path / "invoices.db")
+    fake_client = FakeIncomingClient()
+    fake_client.item["name"] = "a" * 196 + ".pdf"
+    monitor = SharePointIncomingMonitor(
+        cast(SharePointClient, fake_client),
+        store,
+        cache_directory=tmp_path / "cache",
+        extraction_runner=lambda invoice_id: None,
+    )
+
+    assert monitor.scan_once() == 1
+    assert store.list()[0].original_filename == "a" * 196 + ".pdf"
+
+
 def test_incoming_monitor_registers_each_drive_item_once(tmp_path: Path) -> None:
     store = InvoiceStore(tmp_path / "invoices.db")
     fake_client = FakeIncomingClient()
@@ -596,7 +613,7 @@ def test_manual_upload_rejects_malformed_pdf_before_sharepoint(
 
 class FakeSharePointClient:
     def list_folder_paths(self) -> list[str]:
-        structure = CompanyFolderStructure.from_root("Invoices/Acme")
+        structure = CompanyFolderStructure.from_root("Invoices/Beacon")
         return [
             "Invoices",
             "Invoices/Incoming Invoices",
@@ -627,12 +644,12 @@ def test_admin_can_load_sharepoint_folder_options(tmp_path) -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert body["company_roots"][0]["root"] == "Invoices/Acme"
+    assert body["company_roots"][0]["root"] == "Invoices/Beacon"
     assert body["company_roots"][0]["nominal_invoices"] == (
-        "Invoices/Acme/Nominal Invoices"
+        "Invoices/Beacon/Nominal Invoices"
     )
     assert body["company_roots"][0]["po_match"] == (
-        "Invoices/Acme/PO Invoices/PO Match"
+        "Invoices/Beacon/PO Invoices/PO Match"
     )
     assert body["shared_folders"] == {
         "incoming": "Invoices/Incoming Invoices",
@@ -642,8 +659,8 @@ def test_admin_can_load_sharepoint_folder_options(tmp_path) -> None:
     valid_company = client.post(
         "/api/admin/companies",
         json={
-            "name": "Acme",
-            "sharepoint_root_folder": "Invoices/Acme",
+            "name": "Beacon",
+            "sharepoint_root_folder": "Invoices/Beacon",
         },
     )
     invalid_company = client.post(
@@ -656,10 +673,10 @@ def test_admin_can_load_sharepoint_folder_options(tmp_path) -> None:
 
     assert valid_company.status_code == 200
     assert valid_company.json()["company_folder"] == (
-        "Invoices/Acme/Nominal Invoices"
+        "Invoices/Beacon/Nominal Invoices"
     )
     assert valid_company.json()["po_matching_folder"] == (
-        "Invoices/Acme/PO Invoices/PO Match"
+        "Invoices/Beacon/PO Invoices/PO Match"
     )
     assert invalid_company.status_code == 400
     assert "complete company folder structure" in invalid_company.json()["detail"]
@@ -687,8 +704,8 @@ def test_company_list_imports_complete_sharepoint_companies(tmp_path) -> None:
 
     assert first.status_code == 200
     assert second.status_code == 200
-    assert [company["name"] for company in first.json()].count("Acme") == 1
-    assert [company["name"] for company in second.json()].count("Acme") == 1
+    assert [company["name"] for company in first.json()].count("Beacon") == 1
+    assert [company["name"] for company in second.json()].count("Beacon") == 1
 
 
 def test_incomplete_company_folder_is_not_offered() -> None:

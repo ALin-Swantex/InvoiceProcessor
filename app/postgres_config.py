@@ -8,8 +8,12 @@ from app.approval_matrix import (
     Approver,
     find_exact_entry,
 )
-from app.companies import CompanyProfile, new_company_profile
-from app.config_db import match_named
+from app.companies import (
+    CompanyProfile,
+    ensure_company_identifiers_available,
+    new_company_profile,
+)
+from app.config_db import ensure_identifiers_available, match_named
 from app.invoice_number_validation import validate_invoice_number_pattern
 from app.postgres_settings import (
     PostgresSettings,
@@ -20,7 +24,6 @@ from app.supplier_terms import SupplierTerms, terms_for_supplier
 from app.suppliers import (
     SupplierProfile,
     _normalize_aliases,
-    ensure_identifiers_available,
 )
 
 
@@ -72,6 +75,7 @@ class PostgresCompanyStore(_PostgresStore):
             vat_number=vat_number,
             address=address,
         )
+        ensure_company_identifiers_available(self.list(), profile)
         try:
             with self._connection_factory() as connection:
                 with connection.cursor() as cursor:
@@ -114,6 +118,13 @@ class PostgresCompanyStore(_PostgresStore):
         if existing is None:
             raise KeyError(f"Company '{name}' was not found.")
         if "aliases" in fields and isinstance(fields["aliases"], (list, tuple)):
+            ensure_identifiers_available(
+                self.list(),
+                existing.name,
+                [str(value) for value in fields["aliases"]],
+                excluding_name=existing.name,
+                label="Company",
+            )
             fields["aliases"] = ",".join(str(value) for value in fields["aliases"])
         if not fields:
             return existing

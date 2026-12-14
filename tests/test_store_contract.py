@@ -128,6 +128,40 @@ def test_company_names_differing_only_in_case_are_one_company(stores: Stores) ->
         _company(stores, "ACME TRADING LTD")
 
 
+def test_a_company_name_or_alias_cannot_be_another_companys(stores: Stores) -> None:
+    _company(stores, aliases=["Beta"])
+
+    with pytest.raises(ValueError, match="unique"):
+        _company(stores, "Beta")
+    _company(stores, "Gamma Ltd")
+    with pytest.raises(ValueError, match="unique"):
+        _company(stores, "Delta Ltd", aliases=["gamma ltd"])
+    with pytest.raises(ValueError, match="unique"):
+        stores.companies.update("Gamma Ltd", aliases=["Beta"])
+    # Its own name and aliases may be kept or re-saved.
+    stores.companies.update("Acme Trading Ltd", aliases=["Beta", "Acme"])
+    assert stores.companies.get("beta").name == "Acme Trading Ltd"
+
+
+def test_lookup_prefers_a_name_over_another_companys_alias() -> None:
+    # Data saved before aliases were checked for clashes may still have one.
+    from app.companies import CompanyProfile
+    from app.config_db import match_named
+
+    acme = CompanyProfile("Acme", "Invoices/Acme", "a", "b", aliases=("Beta",))
+    beta = CompanyProfile("Beta", "Invoices/Beta", "c", "d")
+
+    assert match_named([acme, beta], "beta") is beta
+
+
+def test_company_update_by_alias_changes_that_company(stores: Stores) -> None:
+    _company(stores, aliases=["Acme"])
+
+    stores.companies.update("ACME", vat_number="GB123")
+
+    assert stores.companies.get("Acme Trading Ltd").vat_number == "GB123"
+
+
 def test_deleting_a_missing_company_raises_key_error(stores: Stores) -> None:
     with pytest.raises(KeyError):
         stores.companies.delete("Nobody Ltd")

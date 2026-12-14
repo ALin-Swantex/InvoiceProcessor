@@ -14,7 +14,9 @@ from app.document_classification import DocumentClassification
 from app.invoice_lifecycle import InvoiceLifecycle, InvoiceLifecycleError
 from app.invoices import InvoiceStore
 from app.irj import IrjNumberGenerator
+from app.statuses import Status
 from app.suppliers import SupplierStore
+from tests.helpers import confirm_invoice, lifecycle_with_invoice
 
 
 def _lifecycle(tmp_path: Path) -> tuple[InvoiceLifecycle, InvoiceStore, int]:
@@ -693,3 +695,62 @@ def test_approval_digests_go_out_only_in_working_hours(
     # Summer: 06:30 UTC is 07:30 UK time, so it is sent.
     lifecycle.send_approval_digests(now=datetime(2026, 7, 1, 6, 30, tzinfo=timezone.utc))
     assert len(sent) == 3
+
+
+def _second_invoice(store: InvoiceStore, tmp_path: Path, name: str) -> int:
+    pdf = tmp_path / f"{name}.pdf"
+    pdf.write_bytes(b"%PDF-1.7\n%%EOF")
+    return store.add_from_outlook(
+        message={"id": f"message-{name}"},
+        attachment={"id": f"attachment-{name}", "name": f"{name}.pdf"},
+        stored_path=pdf,
+    ).id
+
+
+def test_retry_after_a_missing_route_waits_for_a_duplicate_decision(
+    tmp_path: Path,
+) -> None:
+    lifecycle, store, original = lifecycle_with_invoice(tmp_path)
+    confirm_invoice(
+        lifecycle, original, company="Northfield Manufacturing", supplier="Northgate Supplies"
+    )
+    lifecycle.register_in_sage(original, irj_number="000001", recorded_by="PL")
+    assert store.get(original).status == Status.NEEDS_REVIEW  # no approval route
+    other = _second_invoice(store, tmp_path, "other")
+    store.update_fields(
+        other, status=Status.NEEDS_REVIEW, company="Northfield Manufacturing",
+        supplier="Northgate Supplies", supplier_invoice_number="INV-1", invoice_value=250.0,
+    )
+    flagged = confirm_invoice(
+        lifecycle, original, company="Northfield Manufacturing", supplier="Northgate Supplies"
+    )
+    assert flagged.duplicate_of_invoice_id == other
+    lifecycle.approval_matrix_store.create(
+        company="Northfield Manufacturing", supplier="Northgate Supplies",
+        approver1_name="Priya Nair", approver1_email="priya.nair@example.test",
+    )
+
+    with pytest.raises(InvoiceLifecycleError, match="not awaiting registration"):
+        lifecycle.register_in_sage(original, irj_number="000001", recorded_by="PL")
+    assert store.get(original).status == Status.NEEDS_REVIEW
+
+
+def test_reconfirming_under_another_company_clears_the_registration(
+    tmp_path: Path,
+) -> None:
+    lifecycle, store, original = lifecycle_with_invoice(tmp_path)
+    lifecycle.configuration_getter = lambda key, default=None: (
+        "manual" if key == "irj_mode:acme trading ltd" else default
+    )
+    confirm_invoice(
+        lifecycle, original, company="Northfield Manufacturing", supplier="Northgate Supplies"
+    )
+    lifecycle.register_in_sage(original, irj_number="000001", recorded_by="PL")
+
+    rerouted = confirm_invoice(
+        lifecycle, original, company="Acme Trading Ltd", supplier="Northgate Supplies"
+    )
+
+    assert rerouted.irj_number is None
+    assert rerouted.sage_registered_at is None
+    assert rerouted.sage_registered_by is None

@@ -369,6 +369,10 @@ class ConfirmationStage(LifecycleBase):
                 "review_return_status": None,
                 **review_metadata,
             }
+            if invoice.sage_registered_at and irj_number != invoice.irj_number:
+                # Re-confirmed under another company: the registration was
+                # under the old IRJ, so it must be registered again.
+                base_fields.update(sage_registered_at=None, sage_registered_by=None)
 
             if decision.route == "purchase_order":
                 system = REGISTRATION_SYSTEM_NAMES[decision.status]
@@ -559,6 +563,8 @@ class ConfirmationStage(LifecycleBase):
             invoice.status == Status.NEEDS_REVIEW
             and invoice.sage_registered_at is not None
             and not invoice.approver1_email
+            # A possible duplicate waits for "This is not a duplicate".
+            and invoice.duplicate_of_invoice_id is None
         )
         if invoice.status not in REGISTRATION_STATUSES and not retrying_missing_route:
             raise InvoiceLifecycleError(
@@ -777,7 +783,7 @@ class ConfirmationStage(LifecycleBase):
             invoice,
             Status.CANCELLED_DUPLICATE,
             folder=REJECTED_INVOICES_FOLDER,
-            filename=self._rejected_filename(invoice),
+            filename=self._filed_filename(invoice),
             cancelled_at=now,
             cancelled_by=recorded_by,
             cancellation_reason=reason,

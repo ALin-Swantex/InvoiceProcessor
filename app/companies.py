@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.company_folders import CompanyFolderStructure
-from app.config_db import connect, match_named
+from app.config_db import connect, ensure_identifiers_available, match_named
 
 
 # ---------------------------------------------------------------------------
@@ -94,6 +94,7 @@ class CompanyStore:
             vat_number=vat_number,
             address=address,
         )
+        ensure_company_identifiers_available(self.list(), profile)
         with self._connect() as connection:
             try:
                 self._insert(connection, profile)
@@ -114,23 +115,31 @@ class CompanyStore:
         unknown = set(fields) - allowed
         if unknown:
             raise ValueError(f"Unknown company fields: {', '.join(sorted(unknown))}.")
+        # Resolve an alias to the company's own row before updating it.
+        existing = self.get(name)
+        if existing is None:
+            raise KeyError(f"Company '{name}' was not found.")
         if "aliases" in fields and isinstance(fields["aliases"], (list, tuple)):
+            ensure_identifiers_available(
+                self.list(),
+                existing.name,
+                [str(value) for value in fields["aliases"]],
+                excluding_name=existing.name,
+                label="Company",
+            )
             fields["aliases"] = ",".join(fields["aliases"])
         if not fields:
-            existing = self.get(name)
-            if existing is None:
-                raise KeyError(f"Company '{name}' was not found.")
             return existing
         assignments = ", ".join(f"{key} = ?" for key in fields)
         with self._connect() as connection:
             cursor = connection.execute(
                 f"UPDATE companies SET {assignments} WHERE name = ? COLLATE NOCASE",
-                (*fields.values(), name),
+                (*fields.values(), existing.name),
             )
             connection.commit()
             if cursor.rowcount == 0:
                 raise KeyError(f"Company '{name}' was not found.")
-        updated = self.get(name)
+        updated = self.get(existing.name)
         if updated is None:
             raise RuntimeError(f"Company '{name}' disappeared after it was updated.")
         return updated
@@ -165,6 +174,19 @@ class CompanyStore:
 
     def _connect(self) -> sqlite3.Connection:
         return connect(self.database_path)
+
+
+def ensure_company_identifiers_available(
+    profiles: list[CompanyProfile], profile: CompanyProfile
+) -> None:
+    """Refuse a new company whose name or an alias another company already
+    uses as its name or an alias, so neither can file under the other."""
+    key = profile.name.strip().casefold()
+    if any(other.name.strip().casefold() == key for other in profiles):
+        raise ValueError(f"Company '{profile.name}' already exists.")
+    ensure_identifiers_available(
+        profiles, profile.name, profile.aliases, label="Company"
+    )
 
 
 def new_company_profile(

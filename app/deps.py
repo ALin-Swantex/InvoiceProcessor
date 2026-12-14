@@ -105,7 +105,13 @@ def sync_sharepoint_companies(app: FastAPI) -> list[CompanyProfile]:
         return []
 
     existing = app.state.companies_store.list()
-    existing_names = {profile.name.strip().casefold() for profile in existing}
+    # Aliases too: a folder named like another company's alias would be
+    # refused as a new company.
+    existing_names = {
+        identifier.strip().casefold()
+        for profile in existing
+        for identifier in (profile.name, *profile.aliases)
+    }
     existing_roots = {
         profile.sharepoint_root_folder.strip().casefold()
         for profile in existing

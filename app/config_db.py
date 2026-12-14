@@ -30,12 +30,44 @@ def match_named(profiles: Iterable[_NamedT], name: str) -> _NamedT | None:
     case-insensitively. Shared by the SQLite and PostgreSQL company and
     supplier stores."""
     key = name.strip().casefold()
+    profiles = list(profiles)
+    # Canonical names first, so an alias cannot shadow another profile's name.
     for profile in profiles:
         if profile.name.strip().casefold() == key:
             return profile
+    for profile in profiles:
         if any(alias.strip().casefold() == key for alias in profile.aliases):
             return profile
     return None
+
+
+def ensure_identifiers_available(
+    profiles: Iterable[_Named],
+    name: str,
+    aliases: Iterable[str],
+    *,
+    excluding_name: str | None = None,
+    label: str = "Supplier",
+) -> None:
+    """Refuse a name or alias that another profile (other than
+    ``excluding_name``) already uses as its name or an alias, ignoring
+    capitalisation. ``label`` names the kind of profile in the error."""
+    if not name:
+        raise ValueError(f"A {label.lower()} name is required.")
+    excluded_key = excluding_name.strip().casefold() if excluding_name else None
+    requested = {name.strip().casefold(), *(alias.strip().casefold() for alias in aliases)}
+    for profile in profiles:
+        if profile.name.strip().casefold() == excluded_key:
+            continue
+        existing = {
+            profile.name.strip().casefold(),
+            *(alias.strip().casefold() for alias in profile.aliases),
+        }
+        if requested & existing:
+            raise ValueError(
+                f"{label} names and aliases must be unique regardless of "
+                "capitalisation."
+            )
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS companies (

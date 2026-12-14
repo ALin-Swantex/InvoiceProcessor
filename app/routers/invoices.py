@@ -55,6 +55,9 @@ router = APIRouter()
 
 # Same as the OUTLOOK_MAX_PDF_BYTES default for emailed PDFs.
 MAX_MANUAL_UPLOAD_BYTES = 20 * 1024 * 1024
+# The same cap the Outlook worker puts on attachment names; with an IRJ
+# prefix the filed name stays inside SharePoint's limits.
+MAX_UPLOAD_FILENAME_LENGTH = 180
 
 
 @router.get("/api/invoices")
@@ -97,6 +100,14 @@ def manual_upload_invoice(
     client_filename = Path(file.filename or "").name
     if not client_filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files may be uploaded.")
+    if len(client_filename) > MAX_UPLOAD_FILENAME_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "The file name is too long. Rename it to "
+                f"{MAX_UPLOAD_FILENAME_LENGTH} characters or fewer."
+            ),
+        )
 
     content = file.file.read(MAX_MANUAL_UPLOAD_BYTES + 1)
     if len(content) > MAX_MANUAL_UPLOAD_BYTES:
@@ -175,7 +186,7 @@ def manual_upload_invoice(
     else:
         upload_dir = Path(os.environ.get("MANUAL_UPLOAD_DIR", "manual_uploads"))
         upload_dir.mkdir(parents=True, exist_ok=True)
-        stored_path = upload_dir / f"{unique_id}-{original_filename}"
+        stored_path = upload_dir / f"{unique_id}.pdf"
         stored_path.write_bytes(content)
         message["id"] = f"manual-{unique_id}"
         attachment = {

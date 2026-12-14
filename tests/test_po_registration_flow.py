@@ -121,7 +121,7 @@ def _failing_payment_filing(lifecycle, monkeypatch: pytest.MonkeyPatch) -> None:
     def move(invoice, folder: str, name: str) -> None:
         if "Approved for payment/" in folder:
             raise InvoiceLifecycleError(
-                "SharePoint filing failed; invoice status was not advanced: timeout"
+                "SharePoint filing failed: timeout"
             )
 
     monkeypatch.setattr(lifecycle, "_move_pdf_in_sharepoint", move)

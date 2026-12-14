@@ -209,7 +209,7 @@ class LifecycleBase:
             invoice,
             Status.REJECTED,
             folder=REJECTED_INVOICES_FOLDER,
-            filename=self._rejected_filename(invoice),
+            filename=self._filed_filename(invoice),
             rejection_reason=reason,
             **fields,
         )
@@ -326,7 +326,7 @@ class LifecycleBase:
                 invoice_id=invoice.id,
             )
             raise InvoiceLifecycleError(
-                f"SharePoint filing failed; invoice status was not advanced: {error}"
+                f"SharePoint filing failed: {error}"
             ) from error
 
     def _upload_to_incoming(self, invoice: InvoiceRecord) -> str:
@@ -362,16 +362,13 @@ class LifecycleBase:
 
     @staticmethod
     def _filed_filename(invoice: InvoiceRecord) -> str:
-        if not invoice.irj_number:
-            return clean_invoice_filename(invoice.original_filename)
-        return prefixed_invoice_filename(
-            invoice.irj_number, invoice.original_filename
-        )
-
-    @classmethod
-    def _rejected_filename(cls, invoice: InvoiceRecord) -> str:
+        """The PDF's name in SharePoint: IRJ-prefixed once it has one, else
+        prefixed with the invoice id, so two suppliers' "Invoice.pdf" cannot
+        collide in the same folder."""
         if invoice.irj_number:
-            return cls._filed_filename(invoice)
+            return prefixed_invoice_filename(
+                invoice.irj_number, invoice.original_filename
+            )
         prefix = f"invoice-{invoice.id}_"
         original_filename = clean_invoice_filename(invoice.original_filename)
         return (

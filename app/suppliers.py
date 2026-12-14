@@ -4,7 +4,7 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.config_db import connect, match_named
+from app.config_db import connect, ensure_identifiers_available, match_named
 from app.invoice_number_validation import validate_invoice_number_pattern
 
 
@@ -170,33 +170,6 @@ def _row_to_profile(row: sqlite3.Row) -> SupplierProfile:
         contact_email=row["contact_email"],
         invoice_number_pattern=row["invoice_number_pattern"],
     )
-
-
-def ensure_identifiers_available(
-    profiles: list[SupplierProfile],
-    name: str,
-    aliases: tuple[str, ...],
-    *,
-    excluding_name: str | None = None,
-) -> None:
-    """Refuse a supplier name or alias that another supplier (other than
-    ``excluding_name``) already uses, ignoring capitalisation."""
-    if not name:
-        raise ValueError("A supplier name is required.")
-    excluded_key = excluding_name.strip().casefold() if excluding_name else None
-    requested = {name.casefold(), *(alias.casefold() for alias in aliases)}
-    for profile in profiles:
-        if profile.name.strip().casefold() == excluded_key:
-            continue
-        existing = {
-            profile.name.strip().casefold(),
-            *(alias.strip().casefold() for alias in profile.aliases),
-        }
-        if requested & existing:
-            raise ValueError(
-                "Supplier names and aliases must be unique regardless of "
-                "capitalisation."
-            )
 
 
 def _normalize_aliases(aliases: list[str] | tuple[str, ...]) -> tuple[str, ...]:

@@ -168,6 +168,30 @@ def test_manual_upload_requires_pdf_filename_before_sharepoint_upload(
     assert fake.uploads == []
 
 
+def test_manual_upload_refuses_an_over_long_filename_before_sharepoint_upload(
+    tmp_path: Path,
+) -> None:
+    fake = RecordingSharePointClient()
+    client = TestClient(
+        create_app(
+            invoice_store=InvoiceStore(tmp_path / "invoices.db"),
+            auth_store=AuthStore(tmp_path / "auth.db"),
+            activity_feed=ActivityFeedStore(tmp_path / "activity.db"),
+            notification_store=OutlookNotificationStore(tmp_path / "n.db"),
+            sharepoint_client=cast(SharePointClient, fake),
+        )
+    )
+    login(client, "purchase.ledger", "ChangeMe-PL1!")
+
+    response = client.post(
+        "/api/invoices/manual-upload",
+        files={"file": ("a" * 200 + ".pdf", VALID_PDF_BYTES, "application/pdf")},
+    )
+
+    assert response.status_code == 400
+    assert fake.uploads == []
+
+
 def test_manual_upload_offline_ignores_directories_in_filename(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

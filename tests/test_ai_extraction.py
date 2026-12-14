@@ -756,7 +756,7 @@ def test_flagged_extraction_moves_to_shared_flagged_folder(
     assert extracted.status == "Needs Review"
     assert extracted.invoice_type == expected_type
     assert sharepoint.moves == [
-        ("drive-item-1", "Invoices/Flagged Invoices", "invoice.pdf")
+        ("drive-item-1", "Invoices/Flagged Invoices", f"invoice-{invoice_id}_invoice.pdf")
     ]
 
 

@@ -130,7 +130,7 @@ class ApprovalStage(LifecycleBase):
                     **approval_timers(None),
                 }
                 self._move_pdf_in_sharepoint(
-                    invoice, REJECTED_INVOICES_FOLDER, self._rejected_filename(invoice)
+                    invoice, REJECTED_INVOICES_FOLDER, self._filed_filename(invoice)
                 )
                 record = commit_decision(**fields)
                 self._log_purchase_ledger(

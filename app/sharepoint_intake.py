@@ -137,7 +137,9 @@ class SharePointIncomingMonitor:
 
         self.cache_directory.mkdir(parents=True, exist_ok=True)
         cache_key = hashlib.sha256(item_id.encode("utf-8")).hexdigest()
-        cached_path = self.cache_directory / f"{cache_key}-{Path(filename).name}"
+        # Not the item's own name: a long name pushes the cache file name past
+        # the 255-byte limit. Nothing reads the name back.
+        cached_path = self.cache_directory / f"{cache_key}.pdf"
         cached_path.write_bytes(pdf_content)
 
         message = dict(source_message or {})
