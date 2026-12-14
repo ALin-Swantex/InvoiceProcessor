@@ -95,6 +95,17 @@ class PaymentStage(LifecycleBase):
         domestic = routes - {"foreign_poa"}
         return next(iter(domestic)) if len(domestic) == 1 else None
 
+    def _route_after_approval(self, invoice_id: int) -> InvoiceRecord:
+        """Route an invoice whose approval (or PO match) was just saved. The
+        approval stands even if filing the PDF in its payment folder fails
+        (logged as a sharepoint_error), so that is not reported as a failed
+        approval: the invoice waits in Approved, where Purchase Ledger can
+        retry the routing."""
+        try:
+            return self.auto_route_for_payment(invoice_id)
+        except InvoiceLifecycleError:
+            return self._require_invoice(invoice_id)
+
     def auto_route_for_payment(self, invoice_id: int) -> InvoiceRecord:
         invoice = self._require_invoice(invoice_id)
         if invoice.status not in (Status.APPROVED, Status.PAYMENT_ROUTING_ISSUE):

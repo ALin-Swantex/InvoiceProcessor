@@ -320,15 +320,26 @@ class ConfirmationStage(LifecycleBase):
                 if self._irj_belongs_to_company(invoice, company_profile.name)
                 else None
                 if manual_irj
-                else self.irj_generator.generate(company_profile.name)
+                else self._allocate_irj(company_profile.name)
             )
             if irj_number and irj_number != invoice.irj_number:
                 # Record the allocation straight away. If routing or SharePoint
                 # filing fails below, a retry reuses this number instead of
                 # allocating another one and leaving a gap in the sequence.
-                invoice = save_claimed(
-                    irj_number=irj_number, company=company_profile.name
-                )
+                try:
+                    invoice = save_claimed(
+                        irj_number=irj_number, company=company_profile.name
+                    )
+                except Exception as error:
+                    # Another request took the number after _allocate_irj
+                    # checked it; PostgreSQL's unique (company, IRJ) index
+                    # refuses the second save.
+                    if _is_unique_violation(error):
+                        raise InvoiceLifecycleError(
+                            f"IRJ number {irj_number} was just taken by another "
+                            "invoice. Confirm again to allocate the next one."
+                        ) from error
+                    raise
             try:
                 decision = route_confirmed_invoice(
                     ConfirmedInvoice(
@@ -466,7 +477,7 @@ class ConfirmationStage(LifecycleBase):
                 ),
                 invoice_id=invoice_id,
             )
-            return self.auto_route_for_payment(record.id)
+            return self._route_after_approval(record.id)
 
         query = (notes or "").strip()
         recipient = (purchasing_contact or "").strip()
@@ -686,6 +697,15 @@ class ConfirmationStage(LifecycleBase):
             invoice_id=invoice_id,
         )
         return record
+
+    def _allocate_irj(self, company: str) -> str:
+        """The next number in the company's sequence that no invoice holds.
+        Purchase Ledger can register an invoice under a number of their own,
+        which the sequence does not know about, so such numbers are skipped."""
+        while True:
+            irj_number = self.irj_generator.generate(company)
+            if self.invoice_store.get_by_irj_number(irj_number, company) is None:
+                return irj_number
 
     def _irj_belongs_to_company(
         self, invoice: InvoiceRecord, company_name: str

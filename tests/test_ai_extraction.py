@@ -1013,6 +1013,23 @@ def test_confident_disagreement_between_the_models_needs_review(
     assert result.field_confidences["invoice_value"] <= 0.60
 
 
+def test_a_confident_po_the_stronger_model_does_not_find_needs_review(
+    tmp_path: Path,
+) -> None:
+    # The missing date triggers the escalation; the stronger model then finds
+    # no PO. Dropping a PO the first model was sure of is a conflict too:
+    # unflagged, it would send a PO invoice down the nominal route.
+    first = llm_data(invoice_date=field(None, "low", None))
+    second = llm_data(purchase_order_number=NO_PO)
+    extractor, _ = cascade(first, second)
+
+    result = extractor.extract(write_pdf(tmp_path / "invoice.pdf"))
+
+    assert result.purchase_order_number is None  # the stronger model's reading
+    assert result.needs_review is True
+    assert any("PO-500" in warning for warning in result.warnings)
+
+
 def test_a_field_below_the_threshold_is_warned_about_once_after_escalation(
     tmp_path: Path,
 ) -> None:
@@ -1229,6 +1246,24 @@ def test_confident_invoice_is_confirmed_automatically_when_switched_on(
     assert calls[0]["recorded_by"] == "AI auto-confirm"
     assert calls[0]["supplier_invoice_number"] == "INV-1001"
     assert calls[0]["invoice_value"] == 1250.75
+
+
+def test_a_po_dropped_on_escalation_is_not_confirmed_automatically(
+    tmp_path: Path,
+) -> None:
+    # The first model is sure of PO-500 but misses the date, so the invoice is
+    # escalated, and the stronger model finds no PO. Purchase Ledger decides.
+    extractor, _ = cascade(
+        llm_data(invoice_date=field(None, "low", None)),
+        llm_data(purchase_order_number=NO_PO),
+    )
+    lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
+    calls = _with_auto_confirm(lifecycle, True)
+
+    result = lifecycle.run_extraction(invoice_id)
+
+    assert result.status == "Needs Review"
+    assert calls == []
 
 
 def test_po_invoice_always_waits_for_purchase_ledger_to_confirm(

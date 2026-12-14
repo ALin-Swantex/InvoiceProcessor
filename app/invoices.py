@@ -410,14 +410,25 @@ class InvoiceStore:
     def find_duplicate_by_number(
         self, *, exclude_id: int, company: str, supplier: str, number: str
     ) -> InvoiceRecord | None:
+        # See find_possible_duplicate: not this invoice's own cancelled
+        # resends, and a live invoice before a cancelled copy.
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM invoices WHERE id <> ? "
+                "AND NOT (status = ? AND coalesce(duplicate_of_invoice_id, 0) = ?) "
                 "AND lower(trim(coalesce(company, ''))) = lower(?) "
                 "AND lower(trim(coalesce(supplier, ''))) = lower(?) "
                 "AND lower(trim(coalesce(supplier_invoice_number, ''))) = lower(?) "
-                "ORDER BY created_at DESC LIMIT 1",
-                (exclude_id, _norm(company), _norm(supplier), _norm(number)),
+                "ORDER BY (status = ?), created_at DESC LIMIT 1",
+                (
+                    exclude_id,
+                    Status.CANCELLED_DUPLICATE,
+                    exclude_id,
+                    _norm(company),
+                    _norm(supplier),
+                    _norm(number),
+                    Status.CANCELLED_DUPLICATE,
+                ),
             ).fetchone()
         return InvoiceRecord(**dict(row)) if row is not None else None
 
@@ -425,7 +436,8 @@ class InvoiceStore:
         self, invoice: InvoiceRecord, company: str
     ) -> InvoiceRecord | None:
         """Newest other invoice in the company from the same email attachment,
-        or with the same filename and size."""
+        or with the same filename and size (see find_possible_duplicate for
+        the cancelled resends it skips or ranks last)."""
         filename = _norm(invoice.original_filename)
         conditions: list[str] = []
         args: list[object] = []
@@ -442,10 +454,18 @@ class InvoiceStore:
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM invoices WHERE id <> ? "
+                "AND NOT (status = ? AND coalesce(duplicate_of_invoice_id, 0) = ?) "
                 "AND lower(trim(coalesce(company, ''))) = lower(?) "
                 f"AND ({' OR '.join(conditions)}) "
-                "ORDER BY created_at DESC LIMIT 1",
-                (invoice.id, _norm(company), *args),
+                "ORDER BY (status = ?), created_at DESC LIMIT 1",
+                (
+                    invoice.id,
+                    Status.CANCELLED_DUPLICATE,
+                    invoice.id,
+                    _norm(company),
+                    *args,
+                    Status.CANCELLED_DUPLICATE,
+                ),
             ).fetchone()
         return InvoiceRecord(**dict(row)) if row is not None else None
 

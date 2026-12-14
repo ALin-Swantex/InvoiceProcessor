@@ -1,5 +1,6 @@
 """Workflow steps must not overwrite newer state, leak IRJ numbers or strand PDFs."""
 
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -263,6 +264,53 @@ def test_duplicate_check_uses_canonical_names(tmp_path: Path) -> None:
     assert record.supplier == "Supplier Ltd"
 
 
+def test_an_invoice_is_not_a_duplicate_of_its_own_cancelled_resends(
+    tmp_path: Path,
+) -> None:
+    # The supplier emails the same invoice three times. Both resends are
+    # cancelled as duplicates of the first, which must still route and stay
+    # editable rather than be flagged as a duplicate of its own resends.
+    lifecycle, store, original = _lifecycle(tmp_path)
+    lifecycle.extraction_runner = lambda path: ExtractionResult(
+        company="Acme Trading Ltd",
+        supplier="Supplier Ltd",
+        supplier_invoice_number="INV-1",
+        purchase_order_number=None,
+        invoice_date="2026-08-31",
+        invoice_value=100.0,
+        currency="GBP",
+        confidence=0.99,
+        needs_review=False,
+        field_confidences={},
+        warnings=(),
+    )
+    lifecycle.run_extraction(original)
+    resends = []
+    for name in ("resend-1", "resend-2"):
+        pdf = tmp_path / f"{name}.pdf"
+        pdf.write_bytes(b"%PDF-1.7\n%%EOF")
+        resend = store.add_from_outlook(
+            message={"id": name},
+            attachment={"id": name, "name": f"{name}.pdf"},
+            stored_path=pdf,
+        )
+        resends.append(lifecycle.run_extraction(resend.id))
+
+    assert [r.status for r in resends] == ["Cancelled - Duplicate"] * 2
+    assert [r.duplicate_of_invoice_id for r in resends] == [original, original]
+
+    routed = lifecycle.confirm_and_route(original, **_confirm_fields())
+
+    assert routed.status == "Awaiting Sage Registration"
+    assert routed.duplicate_of_invoice_id is None
+    edited = lifecycle.edit_invoice_details(
+        original,
+        **_confirm_fields(invoice_date="2026-09-01"),
+        recorded_by="Purchase Ledger",
+    )
+    assert edited.invoice_date == "2026-09-01"
+
+
 # 4. Statement detection ------------------------------------------------------
 
 
@@ -380,6 +428,48 @@ def test_purchase_ledger_can_change_an_automatically_allocated_irj(
     )
 
     assert store.get(invoice_id).irj_number == "004321"
+
+
+def test_automatic_irj_skips_a_number_purchase_ledger_typed(tmp_path: Path) -> None:
+    lifecycle, store, first = _lifecycle(tmp_path)  # Acme: automatic IRJs
+    assert lifecycle.confirm_and_route(first, **_confirm_fields()).irj_number == "000001"
+    lifecycle.register_in_sage(first, irj_number="000002", recorded_by="Purchase Ledger")
+    second = store.add_from_outlook(
+        message={"id": "message-2"},
+        attachment={"id": "attachment-2", "name": "second.pdf"},
+        stored_path=tmp_path / "invoice.pdf",
+    )
+
+    routed = lifecycle.confirm_and_route(
+        second.id, **_confirm_fields(supplier_invoice_number="INV-2")
+    )
+
+    assert routed.irj_number == "000003"
+
+
+def test_an_irj_taken_while_confirming_is_reported_not_crashed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # PostgreSQL's unique (company, IRJ) index (migration 007), emulated here,
+    # catches another request taking the number between the check and the save.
+    lifecycle, store, first = _lifecycle(tmp_path)
+    with sqlite3.connect(tmp_path / "invoices.db") as connection:
+        connection.execute(
+            "CREATE UNIQUE INDEX company_irj ON invoices (lower(company), irj_number) "
+            "WHERE company IS NOT NULL AND irj_number IS NOT NULL"
+        )
+    other = store.add_from_outlook(
+        message={"id": "message-2"},
+        attachment={"id": "attachment-2", "name": "other.pdf"},
+        stored_path=tmp_path / "invoice.pdf",
+    )
+    store.update_fields(other.id, company="Acme Trading Ltd", irj_number="000001")
+    monkeypatch.setattr(store, "get_by_irj_number", lambda *args, **kwargs: None)
+
+    with pytest.raises(InvoiceLifecycleError, match="000001"):
+        lifecycle.confirm_and_route(first, **_confirm_fields())
+
+    assert store.get(first).status == "Awaiting AI Extraction"
 
 
 # 7. Reverting a foreign payment route ---------------------------------------

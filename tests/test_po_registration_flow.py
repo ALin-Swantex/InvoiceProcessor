@@ -115,6 +115,61 @@ def test_a_registered_po_invoice_waits_in_po_matching_without_approvers(
     assert emails == []
 
 
+def _failing_payment_filing(lifecycle, monkeypatch: pytest.MonkeyPatch) -> None:
+    """SharePoint refuses the move into a payment folder (Approved for payment/BACS)."""
+
+    def move(invoice, folder: str, name: str) -> None:
+        if "Approved for payment/" in folder:
+            raise InvoiceLifecycleError(
+                "SharePoint filing failed; invoice status was not advanced: timeout"
+            )
+
+    monkeypatch.setattr(lifecycle, "_move_pdf_in_sharepoint", move)
+
+
+def test_a_po_match_whose_payment_filing_fails_waits_in_approved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The match is saved before the PDF is filed in its payment folder, so a
+    # failed filing must not report the match as failed: the invoice waits in
+    # Approved, where Purchase Ledger can retry the routing.
+    lifecycle, _, invoice_id, _, _ = _lifecycle(tmp_path, monkeypatch, system="dynamics")
+    lifecycle.supplier_terms_store.upsert(
+        company="Acme Trading Ltd", supplier="Supplier Ltd", default_payment_method="BACS"
+    )
+    _registered(lifecycle, invoice_id)
+    _failing_payment_filing(lifecycle, monkeypatch)
+
+    matched = lifecycle.record_po_match(
+        invoice_id, matched=True, notes=None, recorded_by="Pat"
+    )
+
+    assert matched.status == "Approved"
+    monkeypatch.setattr(lifecycle, "_move_pdf_in_sharepoint", lambda invoice, folder, name: None)
+    assert lifecycle.auto_route_for_payment(invoice_id).status == "Approved for Payment - BACS"
+
+
+def test_a_final_approval_whose_payment_filing_fails_waits_in_approved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lifecycle, _, invoice_id, _, _ = _lifecycle(tmp_path, monkeypatch, system="dynamics")
+    lifecycle.supplier_terms_store.upsert(
+        company="Acme Trading Ltd", supplier="Supplier Ltd", default_payment_method="BACS"
+    )
+    _registered(lifecycle, invoice_id, purchase_order_number=None)
+    lifecycle.decide_approval(
+        invoice_id, level=1, decision="approved", comments=None, recorded_by="Jordan"
+    )
+    _failing_payment_filing(lifecycle, monkeypatch)
+
+    approved = lifecycle.decide_approval(
+        invoice_id, level=2, decision="approved", comments=None, recorded_by="Sam"
+    )
+
+    assert approved.status == "Approved"
+    assert approved.approver2_decision == "approved"
+
+
 @pytest.mark.parametrize("system", ["dynamics", "card_manager"])
 def test_po_matched_is_the_approval_and_it_is_paid_by_its_supplier_payment_method(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, system: str

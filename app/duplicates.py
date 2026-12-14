@@ -29,7 +29,10 @@ from app.invoices import InvoiceRecord, InvoiceStore
 # Every existing invoice is compared, whatever its status. Rejected invoices
 # are intentionally still checked against -- a duplicate of a previously
 # rejected invoice is exactly the kind of thing Purchase Ledger should be told
-# about.
+# about. The one exception is an invoice's own resends, cancelled as
+# duplicates of it: they are not evidence that it is a duplicate. A live
+# invoice is matched before a cancelled copy, so every resend of an invoice
+# is cancelled as a duplicate of the original rather than of an earlier resend.
 
 
 @dataclass(frozen=True)

@@ -975,14 +975,23 @@ def _combine(
     scores = dict(second.field_confidences)
     for name in (*REQUIRED_FIELDS, "purchase_order_number"):
         before, after = getattr(first, name), getattr(second, name)
-        if before is None or after is None or _same_value(before, after):
+        # A missing required field is flagged by _assess. A missing PO is not
+        # (most invoices have none), so a confident PO the stronger model did
+        # not find is a conflict: unflagged, the invoice would route as nominal.
+        if before is None or (after is None and name in REQUIRED_FIELDS):
+            continue
+        if after is not None and _same_value(before, after):
             continue
         if first.field_confidences.get(name, 0.0) < CERTAINTY_SCORES["medium"]:
             continue
-        scores[name] = min(scores.get(name, 0.0), DISAGREEMENT_CAP)
+        if after is None:
+            second_reading = "found none"
+        else:
+            scores[name] = min(scores.get(name, 0.0), DISAGREEMENT_CAP)
+            second_reading = f"read '{after}'"
         warnings.append(
             f"{settings.model} read {_display_name(name)} as '{before}' but "
-            f"{settings.escalation_model} read '{after}'; please check."
+            f"{settings.escalation_model} {second_reading}; please check."
         )
     return replace(
         second, model=label, warnings=tuple(warnings), field_confidences=scores

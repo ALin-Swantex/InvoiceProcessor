@@ -218,13 +218,24 @@ class PostgresInvoiceStore:
     def find_duplicate_by_number(
         self, *, exclude_id: int, company: str, supplier: str, number: str
     ) -> InvoiceRecord | None:
+        # See find_possible_duplicate: not this invoice's own cancelled
+        # resends, and a live invoice before a cancelled copy.
         rows = self._query_many(
             f"SELECT {_SELECT_COLUMNS} FROM invoices WHERE id <> %s "
+            "AND NOT (status = %s AND coalesce(duplicate_of_invoice_id, 0) = %s) "
             "AND lower(btrim(coalesce(company, ''))) = lower(%s) "
             "AND lower(btrim(coalesce(supplier, ''))) = lower(%s) "
             "AND lower(btrim(coalesce(supplier_invoice_number, ''))) = lower(%s) "
-            "ORDER BY created_at DESC LIMIT 1",
-            (exclude_id, _norm(company), _norm(supplier), _norm(number)),
+            "ORDER BY (status = %s), created_at DESC LIMIT 1",
+            (
+                exclude_id,
+                Status.CANCELLED_DUPLICATE,
+                exclude_id,
+                _norm(company),
+                _norm(supplier),
+                _norm(number),
+                Status.CANCELLED_DUPLICATE,
+            ),
         )
         return rows[0] if rows else None
 
@@ -232,7 +243,8 @@ class PostgresInvoiceStore:
         self, invoice: InvoiceRecord, company: str
     ) -> InvoiceRecord | None:
         """Newest other invoice in the company from the same email attachment,
-        or with the same filename and size."""
+        or with the same filename and size (see find_possible_duplicate for
+        the cancelled resends it skips or ranks last)."""
         filename = _norm(invoice.original_filename)
         conditions: list[str] = []
         args: list[object] = []
@@ -249,10 +261,18 @@ class PostgresInvoiceStore:
             return None
         rows = self._query_many(
             f"SELECT {_SELECT_COLUMNS} FROM invoices WHERE id <> %s "
+            "AND NOT (status = %s AND coalesce(duplicate_of_invoice_id, 0) = %s) "
             "AND lower(btrim(coalesce(company, ''))) = lower(%s) "
             f"AND ({' OR '.join(conditions)}) "
-            "ORDER BY created_at DESC LIMIT 1",
-            (invoice.id, _norm(company), *args),
+            "ORDER BY (status = %s), created_at DESC LIMIT 1",
+            (
+                invoice.id,
+                Status.CANCELLED_DUPLICATE,
+                invoice.id,
+                _norm(company),
+                *args,
+                Status.CANCELLED_DUPLICATE,
+            ),
         )
         return rows[0] if rows else None
 

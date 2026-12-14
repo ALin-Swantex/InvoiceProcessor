@@ -219,7 +219,7 @@ class ApprovalStage(LifecycleBase):
                 message=f"Invoice {invoice.irj_number} fully approved and ready for payment.",
                 invoice_id=invoice_id,
             )
-            return self.auto_route_for_payment(record.id)
+            return self._route_after_approval(record.id)
 
     def resume_approval(
         self,

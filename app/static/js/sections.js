@@ -257,6 +257,14 @@ function onHoldActions(invoice) {
   return `<button data-action="resume" data-id="${invoice.id}">${invoice.status === "Workflow Issue / On Hold" ? "Resolve issue" : "Resume approval"}</button>`;
 }
 
+// Routing follows approval at once; an invoice still here is one whose PDF
+// could not be filed in its payment folder, which Purchase Ledger retries.
+function approvedActions(invoice) {
+  if (!["admin", "purchase_ledger"].includes(currentUser?.role)) return pdfLinkButton(invoice);
+  return `${pdfLinkButton(invoice)} ` +
+    `<button data-action="retry-payment-route" data-id="${invoice.id}">Retry routing</button>`;
+}
+
 function pdfLinkButton(invoice) {
   return `<a class="action-link" href="${invoicePdfUrl(invoice)}" ` +
     `target="_blank" rel="noopener">View PDF</a>`;
@@ -382,7 +390,7 @@ const SECTIONS = [
     extraColumns: [
       { label: "Payment method", value: i => i.payment_method || "Awaiting automatic routing" },
     ],
-    actions: pdfLinkButton,
+    actions: approvedActions,
     empty: ["No approved invoices waiting", "Approved invoices pass through here on their way to a payment run."],
   },
   {
