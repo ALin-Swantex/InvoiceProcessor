@@ -791,12 +791,17 @@ def configure_logging() -> None:
 
 
 def main() -> None:
+    from app.postgres_settings import close_postgres_pools
+
     load_project_environment()
     configure_logging()
     try:
         asyncio.run(run_forever())
     except (KeyboardInterrupt, asyncio.CancelledError):
         logger.info("Outlook invoice worker cancelled.")
+    finally:
+        # Without this the process waits 20 seconds for the pool's threads.
+        close_postgres_pools()
 
 
 if __name__ == "__main__":

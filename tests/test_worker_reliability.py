@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from app import outlook_worker
 from app.invoices import InvoiceStore
 from app.outlook_notifications import OutlookNotificationStore
 from app.outlook_worker import (
@@ -593,3 +594,23 @@ def test_invoices_stuck_in_extraction_are_retried(tmp_path: Path) -> None:
     assert count == 1
     assert retried == [stuck.id]  # not the fresh one (may be mid-extraction)
     assert fresh.id not in retried and done.id not in retried
+
+
+def test_the_worker_closes_its_database_connections_when_it_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    steps: list[str] = []
+
+    async def run_forever() -> None:
+        steps.append("ran")
+
+    monkeypatch.setattr(outlook_worker, "load_project_environment", lambda: None)
+    monkeypatch.setattr(outlook_worker, "configure_logging", lambda: None)
+    monkeypatch.setattr(outlook_worker, "run_forever", run_forever)
+    monkeypatch.setattr(
+        "app.postgres_settings.close_postgres_pools", lambda: steps.append("closed")
+    )
+
+    outlook_worker.main()
+
+    assert steps == ["ran", "closed"]
