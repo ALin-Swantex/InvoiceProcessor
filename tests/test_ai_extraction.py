@@ -1280,6 +1280,65 @@ def test_po_invoice_always_waits_for_purchase_ledger_to_confirm(
     assert calls == []
 
 
+def _po_supplier_lifecycle(
+    tmp_path: Path, extractor: ClaudeInvoiceExtractor, *, auto_confirm: bool = True
+) -> tuple[InvoiceLifecycle, int]:
+    """Supplier Ltd is a PO supplier of Acme; confirmation really routes."""
+    lifecycle, _, invoice_id = lifecycle_for(tmp_path, extractor)
+    routes = lifecycle.approval_matrix_store
+    entry = routes.find_exact("Acme Trading Ltd", "Supplier Ltd")
+    assert entry is not None
+    routes.update(entry.id, approver1_name="Card Manager", approver1_email="")
+    settings = {
+        "ai_auto_confirm": "true" if auto_confirm else "false",
+        "po_registration:acme trading ltd": "card_manager",
+    }
+    lifecycle.configuration_getter = lambda key, default=None: settings.get(key, default)
+    return lifecycle, invoice_id
+
+
+def test_po_supplier_invoice_goes_to_its_registration_section_automatically(
+    tmp_path: Path,
+) -> None:
+    extractor, _ = extractor_for(llm_data())  # confident, with PO-500
+    lifecycle, invoice_id = _po_supplier_lifecycle(tmp_path, extractor)
+
+    result = lifecycle.run_extraction(invoice_id)
+
+    assert result.status == "Awaiting Card Manager Registration"
+    assert result.invoice_type == "po"
+    assert result.review_reason is None
+    assert result.ai_review_warnings is None
+    assert result.reviewed_by == "AI auto-confirm"
+
+
+def test_po_supplier_invoice_waits_when_auto_confirm_is_off_or_it_is_doubtful(
+    tmp_path: Path,
+) -> None:
+    extractor, _ = extractor_for(llm_data())
+    (tmp_path / "off").mkdir()
+    lifecycle, invoice_id = _po_supplier_lifecycle(
+        tmp_path / "off", extractor, auto_confirm=False
+    )
+    assert lifecycle.run_extraction(invoice_id).status == "Needs Review"
+
+    doubtful, _ = extractor_for(llm_data(purchase_order_number=field("PO-500", "low")))
+    (tmp_path / "doubtful").mkdir()
+    lifecycle, invoice_id = _po_supplier_lifecycle(tmp_path / "doubtful", doubtful)
+    assert lifecycle.run_extraction(invoice_id).status == "Needs Review"
+
+
+def test_po_supplier_invoice_without_a_po_number_asks_for_it(tmp_path: Path) -> None:
+    extractor, _ = extractor_for(llm_data(purchase_order_number=NO_PO))
+    lifecycle, invoice_id = _po_supplier_lifecycle(tmp_path, extractor)
+
+    result = lifecycle.run_extraction(invoice_id)
+
+    assert result.status == "Needs Review"
+    assert "Supplier Ltd is a PO supplier" in str(result.review_reason)
+    assert "Automatic confirmation was not possible" not in str(result.review_reason)
+
+
 def test_confident_invoice_still_waits_for_review_when_switched_off(
     tmp_path: Path,
 ) -> None:

@@ -157,6 +157,11 @@ class ExtractionStage(LifecycleBase):
                 invoice.subject,
             )
         )
+        missing_po_number = self._missing_po_number(
+            company, supplier, result.purchase_order_number
+        )
+        if missing_po_number:
+            warnings.append(missing_po_number)
         duplicate = None
         if company and supplier and result.supplier_invoice_number:
             duplicate = find_possible_duplicate(
@@ -270,8 +275,12 @@ class ExtractionStage(LifecycleBase):
                 "route; Purchase Ledger confirmation is required before filing."
             ),
         )
-        # PO invoices are always confirmed by Purchase Ledger, by hand.
-        if self._auto_confirm_enabled() and not result.purchase_order_number:
+        # A PO invoice is confirmed by Purchase Ledger, by hand, unless its
+        # supplier is always on a PO.
+        if self._auto_confirm_enabled() and (
+            not result.purchase_order_number
+            or self._is_po_supplier(str(company), str(supplier))
+        ):
             return self._auto_confirm(record, result)
         return record
 

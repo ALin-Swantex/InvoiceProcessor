@@ -345,7 +345,7 @@ async function loadSharePointFolderOptions() {
 function renderAdminMatrixTable() {
   const matrixEmailFilter = document.getElementById("admin-matrix-email-filter").value;
   const visibleMatrix = adminMatrix.filter(entry => {
-    const missingEmail = !entry.approver1_email ||
+    const missingEmail = (!entry.approver1_email && !entry.po_supplier) ||
       (entry.approver2_name && !entry.approver2_email);
     return matchesSearch("admin-matrix-filter", [entry.company, entry.supplier,
       entry.approver1_name, entry.approver1_email, entry.approver2_name,
@@ -359,7 +359,9 @@ function renderAdminMatrixTable() {
       { label: "Supplier company", value: m => m.supplier },
       {
         label: "Approver 1",
-        value: m => m.approver1_email
+        value: m => m.po_supplier
+          ? "PO supplier, approved by PO matching"
+          : m.approver1_email
           ? `${m.approver1_name} <${m.approver1_email}>`
           : `${m.approver1_name} — missing email`,
       },
@@ -410,10 +412,9 @@ function renderAdminMatrixTable() {
         },
         {
           key: "approver1_email",
-          label: "Approver 1 email",
+          label: "Approver 1 email (empty for a PO supplier)",
           type: "email",
           value: entry.approver1_email,
-          required: true,
         },
         {
           key: "approver2_name",

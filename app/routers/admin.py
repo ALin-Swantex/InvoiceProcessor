@@ -13,7 +13,7 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from openpyxl.utils.exceptions import InvalidFileException
 
-from app.approval_matrix import ApprovalMatrixEntry
+from app.approval_matrix import ApprovalMatrixEntry, is_po_supplier_route
 from app.auth import ROLE_ADMIN, User, require_role
 from app.bulk_import import find_existing_supplier_imports, import_supplier_workbook
 from app.company_folders import (
@@ -232,7 +232,19 @@ def _matrix_entry_response(entry: ApprovalMatrixEntry) -> dict[str, object]:
         "approver1_email": entry.approver1.email,
         "approver2_name": entry.approver2.name if entry.approver2 else None,
         "approver2_email": entry.approver2.email if entry.approver2 else None,
+        "po_supplier": entry.is_po_supplier,
     }
+
+
+def _require_approver1_email(name: str | None, email: str | None) -> None:
+    if not (email or "").strip() and not is_po_supplier_route(name, email):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Enter Approver 1's email address. For a supplier that is always "
+                "on a purchase order, enter PO supplier as the Approver 1 name."
+            ),
+        )
 
 
 @router.get("/api/admin/approval-matrix")
@@ -253,6 +265,7 @@ def admin_create_approval_matrix_entry(
     request: ApprovalMatrixRequest, user: User = Depends(require_role(ROLE_ADMIN))
 ) -> dict[str, object]:
     app = http_request.app
+    _require_approver1_email(request.approver1_name, request.approver1_email)
     try:
         fields = request.model_dump()
         existing = app.state.approval_matrix_store.find_exact(
@@ -276,6 +289,8 @@ def admin_update_approval_matrix_entry(
 ) -> dict[str, object]:
     app = http_request.app
     fields = request.model_dump(exclude_unset=True)
+    if "approver1_email" in fields:
+        _require_approver1_email(request.approver1_name, request.approver1_email)
     try:
         entry = app.state.approval_matrix_store.update(entry_id, **fields)
     except KeyError as error:

@@ -259,6 +259,11 @@ class ConfirmationStage(LifecycleBase):
         )
         if number_warnings:
             raise InvoiceLifecycleError(" ".join(number_warnings))
+        missing_po_number = self._missing_po_number(
+            company, supplier, purchase_order_number
+        )
+        if missing_po_number:
+            raise InvoiceLifecycleError(missing_po_number)
 
         # Claim the invoice, so a double submit (or a manual confirm racing
         # auto-confirm) cannot route it twice.

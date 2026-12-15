@@ -8,6 +8,10 @@ from app.config_db import connect
 
 ALL_COMPANIES = "*"
 
+# What the Approver 1 column says, with no email, for a supplier that is always
+# on a purchase order. Matching the PO is the approval, so nobody is named.
+_PO_SUPPLIER_NAMES = {"po supplier", "po", "card manager"}
+
 
 # ---------------------------------------------------------------------------
 # Approval Matrix — admin-maintained routing rules mapping (company,
@@ -33,6 +37,17 @@ class ApprovalMatrixEntry:
     supplier: str
     approver1: Approver
     approver2: Approver | None = None
+
+    @property
+    def is_po_supplier(self) -> bool:
+        return is_po_supplier_route(self.approver1.name, self.approver1.email)
+
+
+def is_po_supplier_route(approver1_name: str | None, approver1_email: str | None) -> bool:
+    return (
+        (approver1_name or "").strip().casefold() in _PO_SUPPLIER_NAMES
+        and not (approver1_email or "").strip()
+    )
 
 
 _DEFAULT_ENTRIES: list[tuple[str, str, Approver, Approver | None]] = [

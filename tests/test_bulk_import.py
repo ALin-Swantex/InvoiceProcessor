@@ -872,3 +872,41 @@ def test_new_supplier_on_two_rows_is_created_once(tmp_path) -> None:
     assert [s.name for s in suppliers.list()].count("Twice Ltd") == 1
     route = matrix.find_exact("Brand New Co", "Twice Ltd")
     assert route is not None and route.approver1.name == "Bob"  # second row wins
+
+
+def test_po_suppliers_import_without_a_warning(tmp_path) -> None:
+    # A PO supplier has no approver: matching the PO is its approval.
+    summary, matrix = _import_rows(
+        tmp_path,
+        [
+            ["Brand New Co", "Always PO Ltd", "ACC-1", "BACS", "30 days", "Main",
+             "PO supplier", None, None, None],
+            ["Brand New Co", "Labels Ltd", "ACC-2", "BACS", "30 days", "Main",
+             "Card Manager", None, None, None],
+            ["Brand New Co", "Short Form Ltd", "ACC-3", "BACS", "30 days", "Main",
+             "PO", None, None, None],
+            ["Brand New Co", "Person Ltd", "ACC-4", "BACS", "30 days", "Main",
+             "Alice", None, None, None],
+        ],
+    )
+
+    assert [row.status for row in summary.rows] == ["imported"] * 3 + ["warning"]
+    for supplier in ("Always PO Ltd", "Labels Ltd", "Short Form Ltd"):
+        route = matrix.find_exact("Brand New Co", supplier)
+        assert route is not None and route.is_po_supplier
+    person = matrix.find_exact("Brand New Co", "Person Ltd")
+    assert person is not None and not person.is_po_supplier
+
+
+def test_a_po_supplier_with_a_second_approver_without_an_email_still_warns(
+    tmp_path,
+) -> None:
+    summary, matrix = _import_rows(
+        tmp_path,
+        [["Brand New Co", "Wire Ltd", "ACC-1", "BACS", "30 days", "Main",
+          "Card Manager", "Graham", None, None]],
+    )
+
+    route = matrix.find_exact("Brand New Co", "Wire Ltd")
+    assert route is not None and route.is_po_supplier
+    assert "Add email addresses for: Graham." in summary.rows[0].reason

@@ -435,3 +435,68 @@ def test_admin_sets_where_a_company_registers_po_invoices(tmp_path: Path) -> Non
         for setting in client.get("/api/irj-configurations").json()
     }
     assert settings["Acme Trading Ltd"]["po_registration"] == "card_manager"
+
+
+def _make_po_supplier(lifecycle) -> None:
+    """Mark Supplier Ltd as a PO supplier of Acme (no approver)."""
+    routes = lifecycle.approval_matrix_store
+    entry = routes.find_exact("Acme Trading Ltd", "Supplier Ltd")
+    routes.update(
+        entry.id, approver1_name="PO supplier", approver1_email="",
+        approver2_name=None, approver2_email=None,
+    )
+
+
+def test_a_po_supplier_invoice_cannot_be_confirmed_without_its_po_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without this it would be registered in Sage, take an IRJ number and
+    # then stop, because a PO supplier has no approver.
+    lifecycle, store, invoice_id, moves, _ = _lifecycle(
+        tmp_path, monkeypatch, system="card_manager"
+    )
+    _make_po_supplier(lifecycle)
+
+    with pytest.raises(InvoiceLifecycleError, match="Supplier Ltd is a PO supplier"):
+        lifecycle.confirm_and_route(
+            invoice_id, **{**PO_FIELDS, "purchase_order_number": " "}
+        )
+    assert store.get(invoice_id).irj_number is None
+    assert moves == []
+
+    record = lifecycle.confirm_and_route(invoice_id, **PO_FIELDS)
+    assert record.status == "Awaiting Card Manager Registration"
+
+
+def test_admin_can_save_a_po_supplier_route_but_not_a_person_without_an_email(
+    tmp_path: Path,
+) -> None:
+    client = make_client(tmp_path)
+    login(client, "admin", "ChangeMe-Admin1!")
+    route = {"company": "Acme Trading Ltd", "supplier": "Supplier Ltd"}
+
+    saved = client.post(
+        "/api/admin/approval-matrix",
+        json={**route, "approver1_name": "PO supplier", "approver1_email": ""},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["po_supplier"] is True
+
+    entry_url = f"/api/admin/approval-matrix/{saved.json()['id']}"
+    refused = client.put(
+        entry_url, json={**route, "approver1_name": "Alice", "approver1_email": ""}
+    )
+    assert refused.status_code == 422
+    assert "email" in refused.json()["detail"]
+    created = client.post(
+        "/api/admin/approval-matrix",
+        json={**route, "approver1_name": "Alice", "approver1_email": " "},
+    )
+    assert created.status_code == 422
+
+    person = client.put(
+        entry_url,
+        json={**route, "approver1_name": "Alice", "approver1_email": "alice@example.test"},
+    )
+    assert person.status_code == 200
+    assert person.json()["po_supplier"] is False

@@ -11,9 +11,9 @@ review, PO matching, approval, payment, reconciliation, and audit history.
 Outlook or manual upload
   → SharePoint Incoming
   → AI extraction and Purchase Ledger review
-  → duplicate check and routing (automatic for a confident nominal invoice
-    when auto-confirm is on in Admin; a PO invoice is always confirmed by
-    Purchase Ledger)
+  → duplicate check and routing (automatic for a confident invoice when
+    auto-confirm is on in Admin, except that a PO invoice is confirmed by
+    Purchase Ledger unless its supplier is a PO supplier)
   → registration: nominal invoices in Sage; PO invoices in Dynamics or
     Card Manager (set per company in Admin). The invoice gets its IRJ
     number here: the next in the company's sequence, or typed by Purchase
@@ -316,6 +316,12 @@ names, and the columns `Approver Email` and `Approver 2 Email`.
 Approval email addresses must be verified. The application does not guess
 addresses, and Sage registration stops in **Needs Review** if a required
 approval recipient has no email.
+
+A supplier that is always on a purchase order has no approver: put `PO
+supplier` (or `PO`, or `Card Manager`) as its first approver and leave the email
+empty, in the workbook or on the Admin page. Its confident invoices go straight
+to the company's Dynamics or Card Manager registration section when auto-confirm
+is on. One without a PO number waits in **Needs Review** for the number.
 
 ## Operations
 

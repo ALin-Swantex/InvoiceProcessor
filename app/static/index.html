@@ -876,7 +876,7 @@
 
           <div class="admin-block">
             <h3>Approval matrix</h3>
-            <p class="admin-help">Who approves invoices for each invoice company and supplier. Routes without an approver email cannot notify the approver.</p>
+            <p class="admin-help">Who approves invoices for each invoice company and supplier. Routes without an approver email cannot notify the approver. For a supplier that is always on a purchase order, enter <strong>PO supplier</strong> as Approver 1 and leave the email empty: matching the PO is its approval.</p>
             <p class="form-heading">Add an approval route</p>
             <form class="admin-form" id="admin-matrix-form">
               <label>Invoice company
@@ -894,7 +894,7 @@
                 <input id="admin-matrix-approver1-name" required>
               </label>
               <label>Approver 1 email
-                <input id="admin-matrix-approver1-email" type="email" required>
+                <input id="admin-matrix-approver1-email" type="email" placeholder="Empty for a PO supplier">
               </label>
               <label>Approver 2 name
                 <input id="admin-matrix-approver2-name" placeholder="Optional">

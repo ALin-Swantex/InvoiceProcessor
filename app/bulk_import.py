@@ -6,7 +6,11 @@ from typing import BinaryIO, Iterator
 
 from openpyxl import load_workbook
 
-from app.approval_matrix import ALL_COMPANIES, ApprovalMatrixStore
+from app.approval_matrix import (
+    ALL_COMPANIES,
+    ApprovalMatrixStore,
+    is_po_supplier_route,
+)
 from app.companies import CompanyStore
 from app.suppliers import SupplierProfile, SupplierStore
 from app.supplier_terms import SupplierTermsStore
@@ -335,7 +339,7 @@ def import_supplier_workbook(
                 or existing_emails.get(display_name.strip().casefold())
             )
             resolved.append((display_name, email or ""))
-            if not email:
+            if not email and not (index == 0 and is_po_supplier_route(name, email)):
                 missing_emails.append(display_name)
         route_warning: str | None = None
         if approver2_raw and not approver1_raw:

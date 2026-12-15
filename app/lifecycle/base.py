@@ -268,6 +268,24 @@ class LifecycleBase:
         folder = STATUS_FOLDERS.get(status)
         return getattr(structure, folder) if folder else None
 
+    def _is_po_supplier(self, company: str, supplier: str) -> bool:
+        route = self.approval_matrix_store.find(company, supplier)
+        return route is not None and route.is_po_supplier
+
+    def _missing_po_number(
+        self, company: str | None, supplier: str | None, po_number: str | None
+    ) -> str | None:
+        """Why this invoice cannot go on without a PO number: a PO supplier has
+        no approver, so without one nothing could approve it. None if it can."""
+        if not company or not supplier or (po_number or "").strip():
+            return None
+        if not self._is_po_supplier(company, supplier):
+            return None
+        return (
+            f"{supplier} is a PO supplier of {company}, so the invoice needs its PO "
+            "number. Enter it, or set an approver for this supplier in Admin."
+        )
+
     def _po_registration(self, company: str) -> str:
         """Where this company registers PO invoices: 'dynamics' or 'card_manager'."""
         default = default_po_registration(company)
