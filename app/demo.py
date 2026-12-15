@@ -139,17 +139,17 @@ def _sample_invoices(approver1_email: str, approver2_email: str) -> list[tuple[s
         )),
         (Status.AWAITING_DYNAMICS_REGISTRATION, dict(
             company=acme, supplier="Bright Paper Co", po_number="PO-55120",
-            invoice_type="po", irj_number="004512", invoice_value=3410.0,
+            invoice_type="po", invoice_value=3410.0,
             currency="GBP", invoice_date="2026-11-03",
             supplier_invoice_number="BP-10431",
         )),
         (Status.AWAITING_CARD_MANAGER_REGISTRATION, dict(
             company=acme, supplier="Kestrel Logistics", po_number="PO-55211",
-            invoice_type="po", irj_number="004526", invoice_value=950.0,
+            invoice_type="po", invoice_value=950.0,
             currency="GBP", supplier_invoice_number="KL-7790",
         )),
         (Status.AWAITING_SAGE_REGISTRATION, dict(
-            company=north, supplier="Supplier Ltd", irj_number="004513",
+            company=north, supplier="Supplier Ltd",
             invoice_type="nominal", invoice_value=512.2, currency="GBP",
             supplier_invoice_number="SL-2198",
         )),
@@ -189,6 +189,10 @@ def _sample_invoices(approver1_email: str, approver2_email: str) -> list[tuple[s
         (Status.APPROVED_CON, dict(
             company=north, supplier="Supplier Ltd", irj_number="004525",
             payment_method="CON", invoice_value=430.0, currency="GBP",
+        )),
+        (Status.APPROVED_CON, dict(
+            company=acme, supplier="Kestrel Logistics", irj_number="004528",
+            payment_method="Direct Debit", invoice_value=120.0, currency="GBP",
         )),
         (Status.PAID, dict(
             company=acme, supplier="Bright Paper Co", irj_number="004519",

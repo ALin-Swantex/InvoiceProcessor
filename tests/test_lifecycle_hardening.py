@@ -102,34 +102,33 @@ def test_stale_extraction_does_not_overwrite_a_confirmed_invoice(
 
     record = store.get(invoice_id)
     assert record.status == "Awaiting Sage Registration"
-    assert record.irj_number == "000001"
     assert flagged_moves == []
 
 
-def test_two_concurrent_confirms_allocate_only_one_irj(tmp_path: Path) -> None:
+def test_two_concurrent_registrations_allocate_only_one_irj(tmp_path: Path) -> None:
     lifecycle, store, invoice_id = _lifecycle(tmp_path)
-    store.update_fields(invoice_id, status="Needs Review")
+    lifecycle.confirm_and_route(invoice_id, **_confirm_fields())
     generator = lifecycle.irj_generator
     real_generate = generator.generate
     calls: list[str] = []
     nested_errors: list[Exception] = []
 
-    def generate_while_second_confirm_arrives(company: str | None = None) -> str:
+    def generate_while_second_registration_arrives(company: str | None = None) -> str:
         calls.append(str(company))
         if len(calls) == 1:
             try:
-                lifecycle.confirm_and_route(invoice_id, **_confirm_fields())
+                lifecycle.register_in_sage(invoice_id, recorded_by="Pat")
             except InvoiceLifecycleError as error:
                 nested_errors.append(error)
         return real_generate(company)
 
-    generator.generate = generate_while_second_confirm_arrives  # type: ignore[method-assign]
+    generator.generate = generate_while_second_registration_arrives  # type: ignore[method-assign]
 
-    record = lifecycle.confirm_and_route(invoice_id, **_confirm_fields())
+    record = lifecycle.register_in_sage(invoice_id, recorded_by="Pat")
 
     assert len(calls) == 1
     assert len(nested_errors) == 1
-    assert record.status == "Awaiting Sage Registration"
+    assert record.status == "Awaiting Approval 1"
     assert record.irj_number == "000001"
     assert generator.current("Acme Trading Ltd") == "000001"
 
@@ -150,7 +149,7 @@ def test_failed_confirmation_returns_the_invoice_to_review(
 
     record = store.get(invoice_id)
     assert record.status == "Needs Review"
-    assert record.irj_number == "000001"  # kept for the retry, not leaked
+    assert record.irj_number is None  # none is given before registration
 
 
 def test_failed_auto_confirm_does_not_overwrite_a_manual_confirm(
@@ -434,22 +433,24 @@ def test_purchase_ledger_can_change_an_automatically_allocated_irj(
 
 def test_automatic_irj_skips_a_number_purchase_ledger_typed(tmp_path: Path) -> None:
     lifecycle, store, first = _lifecycle(tmp_path)  # Acme: automatic IRJs
-    assert lifecycle.confirm_and_route(first, **_confirm_fields()).irj_number == "000001"
-    lifecycle.register_in_sage(first, irj_number="000002", recorded_by="Purchase Ledger")
+    lifecycle.confirm_and_route(first, **_confirm_fields())
+    lifecycle.register_in_sage(first, irj_number="000001", recorded_by="Purchase Ledger")
     second = store.add_from_outlook(
         message={"id": "message-2"},
         attachment={"id": "attachment-2", "name": "second.pdf"},
         stored_path=tmp_path / "invoice.pdf",
     )
 
-    routed = lifecycle.confirm_and_route(
+    lifecycle.confirm_and_route(
         second.id, **_confirm_fields(supplier_invoice_number="INV-2")
     )
 
-    assert routed.irj_number == "000003"
+    registered = lifecycle.register_in_sage(second.id, recorded_by="Purchase Ledger")
+
+    assert registered.irj_number == "000002"
 
 
-def test_an_irj_taken_while_confirming_is_reported_not_crashed(
+def test_an_irj_taken_while_registering_is_reported_not_crashed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # PostgreSQL's unique (company, IRJ) index (migration 007), emulated here,
@@ -467,11 +468,13 @@ def test_an_irj_taken_while_confirming_is_reported_not_crashed(
     )
     store.update_fields(other.id, company="Acme Trading Ltd", irj_number="000001")
     monkeypatch.setattr(store, "get_by_irj_number", lambda *args, **kwargs: None)
+    lifecycle.confirm_and_route(first, **_confirm_fields())
 
     with pytest.raises(InvoiceLifecycleError, match="000001"):
-        lifecycle.confirm_and_route(first, **_confirm_fields())
+        lifecycle.register_in_sage(first, recorded_by="Pat")
 
-    assert store.get(first).status == "Awaiting AI Extraction"
+    assert store.get(first).status == "Awaiting Sage Registration"
+    assert store.get(first).sage_registered_at is None
 
 
 # 7. Reverting a foreign payment route ---------------------------------------

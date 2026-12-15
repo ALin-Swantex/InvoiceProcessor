@@ -73,7 +73,7 @@ class CompanyFolderStructure:
             approved_bacs=child("Approved for payment/BACS"),
             approved_bankline=child("Approved for payment/BANKLINE"),
             approved_foreign_poa=child("Approved for payment/FOREIGN POA"),
-            approved_con=child("Approved for payment/CONTRA"),
+            approved_con=child("Approved for payment/CON&DD"),
             paid=child("Paid"),
             reconciled=child("Reconciled"),
         )

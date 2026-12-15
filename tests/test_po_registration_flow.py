@@ -48,10 +48,8 @@ def _lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, system: str):
 
 
 def _registered(lifecycle, invoice_id: int, **overrides: object):
-    confirmed = lifecycle.confirm_and_route(invoice_id, **{**PO_FIELDS, **overrides})
-    return lifecycle.register_in_sage(
-        invoice_id, irj_number=str(confirmed.irj_number), recorded_by="Pat"
-    )
+    lifecycle.confirm_and_route(invoice_id, **{**PO_FIELDS, **overrides})
+    return lifecycle.register_in_sage(invoice_id, recorded_by="Pat")
 
 
 def test_companies_start_with_the_agreed_po_registration_system() -> None:
@@ -110,8 +108,8 @@ def test_a_registered_po_invoice_waits_in_po_matching_without_approvers(
     assert record.status == "Awaiting PO Matching"
     assert record.sage_registered_by == "Pat"
     assert record.approver1_email is None and record.approver2_email is None
-    # Filed in PO Match at confirmation, where it stays.
-    assert moves == ["Invoices/Acme Trading Ltd/PO Invoices/PO Match"]
+    # Filed in PO Match at confirmation, then again there under its IRJ number.
+    assert moves == ["Invoices/Acme Trading Ltd/PO Invoices/PO Match"] * 2
     assert emails == []
 
 
@@ -238,7 +236,7 @@ def test_a_po_query_is_emailed_to_the_person_named_and_held_until_matched(
         invoice_id, matched=False, notes="Any update?", purchasing_contact="bal@example.test", recorded_by="Pat"
     )
     assert [email["recipient"] for email in emails] == ["bal@example.test"] * 2
-    assert len(moves) == 2  # already on hold
+    assert moves.count("On Hold - Queries") == 1  # already on hold
 
     matched = lifecycle.record_po_match(
         invoice_id, matched=True, notes="Bal confirmed 120 were delivered", recorded_by="Pat"
@@ -354,6 +352,44 @@ def test_purchase_ledger_can_reject_an_invoice_waiting_for_registration(
     assert rejected.status == "Rejected"
     assert rejected.rejection_reason == "Not one of our orders"
     assert moves[-1] == "Invoices/Rejected Invoices"
+
+
+@pytest.mark.parametrize("po_number", ["PO-100", None])
+def test_the_irj_number_is_given_at_registration_not_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, po_number: str | None
+) -> None:
+    lifecycle, store, invoice_id, _, _ = _lifecycle(tmp_path, monkeypatch, system="dynamics")
+    names: list[str] = []
+    monkeypatch.setattr(
+        lifecycle, "_move_pdf_in_sharepoint", lambda invoice, folder, name: names.append(name)
+    )
+
+    confirmed = lifecycle.confirm_and_route(
+        invoice_id, **{**PO_FIELDS, "purchase_order_number": po_number}
+    )
+    assert confirmed.irj_number is None
+    assert lifecycle.irj_generator.current("Acme Trading Ltd") is None
+
+    registered = lifecycle.register_in_sage(invoice_id, recorded_by="Pat")
+
+    assert registered.irj_number == "000001"
+    # The invoice id keeps two suppliers' "invoice.pdf" apart until then.
+    assert names == [f"invoice-{invoice_id}_invoice.pdf", "000001_invoice.pdf"]
+
+
+def test_a_manual_company_must_be_given_its_irj_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lifecycle, store, invoice_id, _, _ = _lifecycle(tmp_path, monkeypatch, system="dynamics")
+    lifecycle.configuration_getter = lambda key, default=None: (
+        "manual" if key == "irj_mode:acme trading ltd" else default
+    )
+    lifecycle.confirm_and_route(invoice_id, **PO_FIELDS)
+
+    with pytest.raises(InvoiceLifecycleError, match="six digits"):
+        lifecycle.register_in_sage(invoice_id, recorded_by="Pat")
+
+    assert store.get(invoice_id).status == "Awaiting Dynamics Registration"
 
 
 def test_rejecting_before_a_manual_irj_is_given_names_the_file_not_none(

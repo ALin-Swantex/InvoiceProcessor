@@ -19,7 +19,7 @@ const SECTION_STATUSES = {
   "payment-bacs": ["Approved for Payment - BACS"],
   "payment-bankline": ["Approved for Payment - Bankline"],
   "payment-foreign-poa": ["Approved for Payment - Foreign POA", "Foreign Payment / Awaiting Allocation"],
-  "payment-con": ["Approved for Payment - CON"],
+  "payment-con": ["Approved for Payment - CON&DD"],
   "reconciliation": ["Paid / Awaiting Bank Reconciliation"],
   "complete": ["Reconciled / Complete", "Statement Filed"],
   "rejected": ["Rejected", "Cancelled - Duplicate", "Not an Invoice"],

@@ -418,7 +418,7 @@ const SECTIONS = [
       ${pdfLinkButton(invoice)}
       <button data-action="mark-contra" data-id="${invoice.id}">Mark off</button>
     `,
-    empty: ["No contra invoices to mark off", "Invoices from suppliers paid by contra (CON) will appear here."],
+    empty: ["No CON or direct debit invoices to mark off", "Invoices from suppliers paid by contra (CON) or direct debit (DD) will appear here."],
   },
   {
     tab: "reconciliation",
@@ -622,9 +622,10 @@ const ROW_ACTIONS = {
 
   "register": async ({ id, invoice }) => {
     if (!invoice) throw new Error("Invoice could not be found.");
-    const irjNumber = await collectSageRegistration(invoice);
-    if (!irjNumber) return false;
-    await invoiceAction(`/api/invoices/${id}/register-sage`, { irj_number: irjNumber });
+    const registration = await collectSageRegistration(invoice);
+    if (!registration) return false;
+    const record = await invoiceAction(`/api/invoices/${id}/register-sage`, registration);
+    showToast(`Registered as IRJ ${record.irj_number}.`);
   },
 
   "approve": async ({ id, button, subject }) => {
@@ -690,13 +691,14 @@ const ROW_ACTIONS = {
     await invoiceAction(`/api/invoices/${id}/pay`, payment);
   },
 
-  "mark-contra": async ({ id, subject }) => {
+  "mark-contra": async ({ id, invoice, subject }) => {
+    const isDirectDebit = invoice?.payment_method === "Direct Debit";
     const contra = await formDialog({
       context: subject,
-      title: "Mark off by contra",
+      title: isDirectDebit ? "Mark off by direct debit" : "Mark off by contra",
       confirmLabel: "Mark off",
       fields: [
-        { name: "date", label: "Contra date", type: "date", value: localTodayIsoDate(), required: true },
+        { name: "date", label: isDirectDebit ? "Direct debit date" : "Contra date", type: "date", value: localTodayIsoDate(), required: true },
         { name: "notes", label: "Notes (optional)", multiline: true },
       ],
     });

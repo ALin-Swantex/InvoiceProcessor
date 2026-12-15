@@ -90,24 +90,27 @@ async function collectSageRegistration(invoice) {
     `${invoice.supplier || "Supplier"} — ${invoice.original_filename}`;
   irjInput.value = invoice.irj_number || "";
   const irjSetting = irjConfigurations.get(invoice.company);
-  const isManual = irjSetting ? irjSetting.mode === "manual" : false;
+  // Left blank, an automatic company's invoice gets the next number.
+  const isAutomatic = !invoice.irj_number && irjSetting?.mode === "automatic";
   // Always editable, except on a retry after registration, when the IRJ is
   // already registered.
   irjInput.readOnly = Boolean(invoice.sage_registered_at);
-  irjInput.title = isManual
-    ? "Enter the IRJ from the paper records."
-    : invoice.irj_number
-      ? "Allocated automatically. Change it if needed."
-      : "Enter the IRJ.";
+  irjInput.required = !isAutomatic;
+  irjInput.placeholder = isAutomatic ? "Next number, given automatically" : "";
+  irjInput.title = isAutomatic
+    ? "Leave blank to use the next number in the sequence."
+    : irjSetting?.mode === "manual"
+      ? "Enter the IRJ from the paper records."
+      : "Change it if needed.";
   errorEl.textContent = "";
 
   const result = modalForm(dialog, form, document.getElementById("sage-registration-cancel"), () => {
     const irjNumber = irjInput.value.trim();
-    if (!/^\d{6}$/.test(irjNumber)) {
+    if (!/^\d{6}$/.test(irjNumber) && (irjNumber || !isAutomatic)) {
       errorEl.textContent = "Enter exactly six digits.";
       return undefined;
     }
-    return irjNumber;
+    return { irj_number: irjNumber || null };
   });
   irjInput.focus();
   return result;

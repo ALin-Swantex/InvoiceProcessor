@@ -1593,7 +1593,7 @@ def test_auto_confirm_uses_the_real_routing_and_cancels_duplicates(
     routed = lifecycle.run_extraction(invoice_id)
 
     assert routed.status == "Awaiting Sage Registration"
-    assert routed.irj_number
+    assert routed.irj_number is None  # given at registration
     assert routed.reviewed_by == "AI auto-confirm"
 
     # The same invoice arriving again is cancelled as a duplicate.
@@ -1612,7 +1612,7 @@ def test_auto_confirm_uses_the_real_routing_and_cancels_duplicates(
 
 
 def test_unexpected_error_in_auto_confirm_leaves_invoice_in_needs_review(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A database or SharePoint failure inside routing must not fail the upload
     # or the email: the invoice waits for Purchase Ledger with the reason.
@@ -1625,17 +1625,17 @@ def test_unexpected_error_in_auto_confirm_leaves_invoice_in_needs_review(
         "true" if key == "ai_auto_confirm" else default
     )
 
-    def database_down(company: str) -> str:
-        raise RuntimeError("no unique or exclusion constraint matching ON CONFLICT")
+    def database_down(*args: object) -> None:
+        raise RuntimeError("connection to the database was lost")
 
-    lifecycle.irj_generator.generate = database_down  # type: ignore[method-assign]
+    monkeypatch.setattr("app.lifecycle.confirmation.route_confirmed_invoice", database_down)
 
     held = lifecycle.run_extraction(invoice_id)
 
     assert held.status == "Needs Review"
     assert held.irj_number is None
     assert "Automatic confirmation was not possible" in str(held.review_reason)
-    assert "ON CONFLICT" in str(held.review_reason)
+    assert "connection to the database was lost" in str(held.review_reason)
 
 
 def test_number_near_the_file_name_holds_auto_confirm(tmp_path: Path) -> None:

@@ -54,11 +54,9 @@ def test_failed_stage_email_does_not_fail_the_step(
         raise RuntimeError("Graph is unavailable")
 
     monkeypatch.setattr("app.lifecycle.notifications.send_email_notification", failing_send)
-    registered = confirm_invoice(lifecycle, invoice_id)  # the default route has emails
+    confirm_invoice(lifecycle, invoice_id)  # the default route has emails
 
-    record = lifecycle.register_in_sage(
-        invoice_id, irj_number=str(registered.irj_number), recorded_by="Purchase Ledger"
-    )
+    record = lifecycle.register_in_sage(invoice_id, recorded_by="Purchase Ledger")
 
     assert record.status == "Awaiting Approval 1"
     events = lifecycle.activity_feed.list_since(0)

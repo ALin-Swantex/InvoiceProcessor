@@ -1,7 +1,7 @@
 """Every invoice status, in workflow order.
 
 The values are stored in the database and shown in the UI (app/static/js/core.js
-uses the same strings), so they must never change.
+uses the same strings), so one only ever changes with a migration.
 """
 
 from __future__ import annotations
@@ -36,8 +36,9 @@ class Status:
     APPROVED_BACS = "Approved for Payment - BACS"
     APPROVED_BANKLINE = "Approved for Payment - Bankline"
     APPROVED_FOREIGN_POA = "Approved for Payment - Foreign POA"
-    # Settled by contra against the supplier's customer account (CON).
-    APPROVED_CON = "Approved for Payment - CON"
+    # Settled by contra against the supplier's customer account (CON) or
+    # collected by direct debit (DD); payment_method says which.
+    APPROVED_CON = "Approved for Payment - CON&DD"
     # Older records only; current code routes foreign payments to
     # APPROVED_FOREIGN_POA.
     FOREIGN_AWAITING_ALLOCATION = "Foreign Payment / Awaiting Allocation"

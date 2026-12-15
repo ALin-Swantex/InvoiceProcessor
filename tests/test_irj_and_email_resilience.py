@@ -157,17 +157,20 @@ def test_failed_filing_does_not_leak_the_irj_number(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lifecycle, store, invoice_id = _lifecycle(tmp_path)
+    _confirm(lifecycle, invoice_id, "Acme Trading Ltd")
     _fail_filing_once(lifecycle, monkeypatch)
 
     with pytest.raises(InvoiceLifecycleError):
-        _confirm(lifecycle, invoice_id, "Acme Trading Ltd")
+        lifecycle.register_in_sage(invoice_id, recorded_by="Pat")
     # The allocation is recorded on the invoice straight away...
     assert store.get(invoice_id).irj_number == "000001"
+    assert store.get(invoice_id).status == "Awaiting Sage Registration"
 
-    routed = _confirm(lifecycle, invoice_id, "Acme Trading Ltd")
+    registered = lifecycle.register_in_sage(invoice_id, recorded_by="Pat")
 
     # ...so the retry reuses it and the sequence has no gap.
-    assert routed.irj_number == "000001"
+    assert registered.status == "Awaiting Approval 1"
+    assert registered.irj_number == "000001"
     assert lifecycle.irj_generator.current("Acme Trading Ltd") == "000001"
 
 
@@ -175,11 +178,25 @@ def test_irj_is_not_reused_when_the_company_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lifecycle, store, invoice_id = _lifecycle(tmp_path)
+    _confirm(lifecycle, invoice_id, "Acme Trading Ltd")
     _fail_filing_once(lifecycle, monkeypatch)
 
     with pytest.raises(InvoiceLifecycleError):
-        _confirm(lifecycle, invoice_id, "Acme Trading Ltd")
-    routed = _confirm(lifecycle, invoice_id, "Northfield Manufacturing")
+        lifecycle.register_in_sage(invoice_id, recorded_by="Pat")
+    assert store.get(invoice_id).irj_number == "000001"
+    routed = lifecycle.edit_invoice_details(
+        invoice_id,
+        company="Northfield Manufacturing",
+        supplier="Supplier Ltd",
+        supplier_invoice_number="INV-1",
+        purchase_order_number="PO-1",
+        invoice_date="2026-08-31",
+        invoice_value=100.0,
+        currency="GBP",
+        recorded_by="Pat",
+    )
+    assert routed.irj_number is None
+    routed = lifecycle.register_in_sage(invoice_id, recorded_by="Pat")
 
     # Numbers are per company, so the new company gets its own first number.
     assert routed.irj_number == "000001"

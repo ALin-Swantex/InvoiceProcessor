@@ -1099,7 +1099,7 @@ def test_manual_irj_company_accepts_unique_six_digit_irj_at_sage(
     assert "already assigned" in duplicate.json()["detail"]
 
 
-def test_automatic_irj_can_be_edited_at_sage(tmp_path: Path) -> None:
+def test_automatic_irj_can_be_typed_at_registration(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     login(client, "purchase.ledger", "ChangeMe-PL1!")
     upload = client.post(
@@ -1116,8 +1116,7 @@ def test_automatic_irj_can_be_edited_at_sage(tmp_path: Path) -> None:
         },
     )
     assert confirmed.status_code == 200
-    assigned_irj = confirmed.json()["irj_number"]
-    assert assigned_irj is not None
+    assert confirmed.json()["irj_number"] is None
 
     response = client.post(
         f"/api/invoices/{invoice_id}/register-sage",
@@ -1125,7 +1124,7 @@ def test_automatic_irj_can_be_edited_at_sage(tmp_path: Path) -> None:
     )
 
     assert response.status_code == 200, response.text
-    assert response.json()["irj_number"] == "000250" != assigned_irj
+    assert response.json()["irj_number"] == "000250"
 
 
 def test_admin_sets_company_irj_mode_and_latest_paper_number(
@@ -1506,6 +1505,8 @@ def test_duplicate_invoice_is_flagged_when_invoice_number_is_blank(
     )
     assert confirm1.status_code == 200, confirm1.text
     assert confirm1.json()["status"] == "Awaiting Sage Registration"
+    registered = client.post(f"/api/invoices/{invoice1_id}/register-sage", json={})
+    assert registered.status_code == 200, registered.text
 
     # The exact same PDF (same filename + size) is added again and
     # confirmed the same way, again without a supplier invoice number.
@@ -1528,7 +1529,7 @@ def test_duplicate_invoice_is_flagged_when_invoice_number_is_blank(
     assert body["status"] == "Needs Review"
     assert body["duplicate_of_invoice_id"] == invoice1_id
     assert body["review_reason"].startswith(
-        f"It's a duplicate of IRJ {confirm1.json()['irj_number']}"
+        f"It's a duplicate of IRJ {registered.json()['irj_number']}"
     )
     assert "matched on matching filename and file size" in body["review_reason"]
 

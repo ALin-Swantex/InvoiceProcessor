@@ -24,11 +24,13 @@ class PaymentStage(LifecycleBase):
             "bacs": (Status.APPROVED_BACS, "BACS"),
             "bankline": (Status.APPROVED_BANKLINE, "Bankline"),
             "foreign_poa": (Status.APPROVED_FOREIGN_POA, "Foreign POA"),
+            # One section and folder; payment_method keeps which of the two it is.
             "con": (Status.APPROVED_CON, "CON"),
+            "direct_debit": (Status.APPROVED_CON, "Direct Debit"),
         }
         if route not in routes:
             raise InvoiceLifecycleError(
-                "Payment route must be BACS, Bankline, Foreign POA or CON."
+                "Payment route must be BACS, Bankline, Foreign POA, CON or Direct Debit."
             )
         status, payment_method = routes[route]
         record = self._transition(
@@ -79,6 +81,9 @@ class PaymentStage(LifecycleBase):
             "foreign poa": "foreign_poa",
             "foreign": "foreign_poa",
             "con": "con",
+            "direct debit": "direct_debit",
+            "d/d": "direct_debit",
+            "dd": "direct_debit",
         }
         return aliases.get(normalized)
 
@@ -231,25 +236,30 @@ class PaymentStage(LifecycleBase):
         notes: str | None,
         recorded_by: str,
     ) -> InvoiceRecord:
-        """Record that a CON invoice has been set off by contra. It then waits
-        for bank reconciliation like any paid invoice."""
+        """Record that a CON&DD invoice has been set off by contra, or
+        collected by direct debit. It then waits for bank reconciliation like
+        any paid invoice."""
         invoice = self._require_invoice(invoice_id)
         if invoice.status != Status.APPROVED_CON:
             raise InvoiceLifecycleError(
-                f"Only an invoice in the CON payment section can be marked off "
+                f"Only an invoice in the CON&DD payment section can be marked off "
                 f"(status: {invoice.status})."
             )
         if not contra_date.strip():
-            raise InvoiceLifecycleError("A contra date is required.")
+            raise InvoiceLifecycleError("A date is required.")
+        settled_by = (
+            "direct debit" if invoice.payment_method == "Direct Debit" else "contra"
+        )
         record = self._transition(
             invoice,
             Status.PAID,
             payment_date=contra_date.strip(),
-            payment_method="CON",
             paid_by=recorded_by,
             hold_reason=(
                 _append_history_entry(
-                    invoice.hold_reason, f"{recorded_by} marked off by contra", notes
+                    invoice.hold_reason,
+                    f"{recorded_by} marked off by {settled_by}",
+                    notes,
                 )
                 if notes and notes.strip()
                 else invoice.hold_reason
@@ -258,8 +268,8 @@ class PaymentStage(LifecycleBase):
         self._log_purchase_ledger(
             event_type="paid",
             message=(
-                f"Invoice {invoice.irj_number} marked off by contra; awaiting bank "
-                "reconciliation."
+                f"Invoice {invoice.irj_number} marked off by {settled_by}; awaiting "
+                "bank reconciliation."
             ),
             invoice_id=invoice_id,
         )

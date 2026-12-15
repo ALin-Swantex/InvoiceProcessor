@@ -1,5 +1,5 @@
-"""A supplier whose default payment method is CON (contra) is routed to the CON
-payment queue, marked off with a date and optional notes, and then follows the
+"""A supplier whose default payment method is CON (contra) or direct debit is
+routed to the shared CON&DD payment queue, marked off with a date and optional notes, and then follows the
 usual close steps (bank reconciliation, then complete)."""
 
 from pathlib import Path
@@ -11,12 +11,12 @@ from app.invoice_lifecycle import InvoiceLifecycleError
 from tests.helpers import client_for, lifecycle_with_invoice
 
 
-def _approved_con_invoice(tmp_path: Path):
+def _approved_con_invoice(tmp_path: Path, payment_method: str = "CON"):
     lifecycle, store, invoice_id = lifecycle_with_invoice(tmp_path)
     lifecycle.supplier_terms_store.upsert(
         company="Acme Trading Ltd",
         supplier="Supplier Ltd",
-        default_payment_method="CON",
+        default_payment_method=payment_method,
     )
     store.update_fields(
         invoice_id,
@@ -33,9 +33,27 @@ def test_con_supplier_is_routed_to_the_con_queue(tmp_path: Path) -> None:
 
     routed = lifecycle.auto_route_for_payment(invoice_id)
 
-    assert routed.status == "Approved for Payment - CON"
+    assert routed.status == "Approved for Payment - CON&DD"
     assert routed.payment_method == "CON"
     assert not routed.is_foreign_payment
+
+
+@pytest.mark.parametrize("spelling", ["Direct Debit", "D/D", "DD", "direct-debit"])
+def test_direct_debit_shares_the_con_queue_and_is_marked_off(
+    tmp_path: Path, spelling: str
+) -> None:
+    lifecycle, store, invoice_id = _approved_con_invoice(tmp_path, spelling)
+
+    routed = lifecycle.auto_route_for_payment(invoice_id)
+    assert routed.status == "Approved for Payment - CON&DD"
+    assert routed.payment_method == "Direct Debit"
+
+    marked = lifecycle.mark_contra_off(
+        invoice_id, contra_date="2026-12-08", notes="On the bank feed", recorded_by="Pat"
+    )
+    assert marked.status == "Paid / Awaiting Bank Reconciliation"
+    assert marked.payment_method == "Direct Debit"
+    assert "marked off by direct debit" in marked.hold_reason
 
 
 def test_marking_off_a_con_invoice_follows_the_close_steps(tmp_path: Path) -> None:
@@ -80,10 +98,10 @@ def test_only_a_con_invoice_can_be_marked_off(tmp_path: Path) -> None:
         )
 
 
-def test_company_folders_include_approved_for_payment_contra() -> None:
+def test_company_folders_include_approved_for_payment_con_and_dd() -> None:
     structure = CompanyFolderStructure.from_root("Invoices/SWAN")
 
-    assert structure.approved_con == "Invoices/SWAN/Approved for payment/CONTRA"
+    assert structure.approved_con == "Invoices/SWAN/Approved for payment/CON&DD"
 
 
 def test_approvers_cannot_mark_off_through_the_api(tmp_path: Path) -> None:

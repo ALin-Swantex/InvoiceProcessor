@@ -247,7 +247,7 @@
         <button data-tab="payment-bacs">BACS<span class="count" id="count-payment-bacs">0</span></button>
         <button data-tab="payment-bankline">Bankline<span class="count" id="count-payment-bankline">0</span></button>
         <button data-tab="payment-foreign-poa">Foreign POA<span class="count" id="count-payment-foreign-poa">0</span></button>
-        <button data-tab="payment-con">CON<span class="count" id="count-payment-con">0</span></button>
+        <button data-tab="payment-con">CON&amp;DD<span class="count" id="count-payment-con">0</span></button>
       </div>
       <div class="nav-group" role="group" aria-labelledby="nav-group-close">
         <p class="nav-group-label" id="nav-group-close">Close</p>
@@ -544,7 +544,7 @@
         <div class="card-header">
           <div>
             <h2>Awaiting Sage Registration</h2>
-            <p class="card-subtitle">Register each nominal invoice in Sage and confirm its IRJ number. It then goes to its approvers.</p>
+            <p class="card-subtitle">Register each nominal invoice in Sage, which gives it its IRJ number. It then goes to its approvers.</p>
           </div>
         </div>
         <div class="content" id="sage-registration-table"><div class="skeleton" aria-hidden="true"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div></div>
@@ -556,7 +556,7 @@
         <div class="card-header">
           <div>
             <h2>Awaiting Dynamics Registration</h2>
-            <p class="card-subtitle">Register each PO invoice in Dynamics and confirm its IRJ number. It then goes to PO Matching.</p>
+            <p class="card-subtitle">Register each PO invoice in Dynamics, which gives it its IRJ number. It then goes to PO Matching.</p>
           </div>
         </div>
         <div class="content" id="dynamics-registration-table"><div class="skeleton" aria-hidden="true"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div></div>
@@ -568,7 +568,7 @@
         <div class="card-header">
           <div>
             <h2>Awaiting Card Manager Registration</h2>
-            <p class="card-subtitle">Register each PO invoice in Card Manager and confirm its IRJ number. It then goes to PO Matching.</p>
+            <p class="card-subtitle">Register each PO invoice in Card Manager, which gives it its IRJ number. It then goes to PO Matching.</p>
           </div>
         </div>
         <div class="content" id="card-manager-registration-table"><div class="skeleton" aria-hidden="true"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div></div>
@@ -663,8 +663,8 @@
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>Approved for Payment — CON</h2>
-            <p class="card-subtitle">Invoices settled by contra. Mark each one off once it has been set against the supplier's account.</p>
+            <h2>Approved for Payment — CON&amp;DD</h2>
+            <p class="card-subtitle">Invoices settled by contra (CON) or direct debit (DD). Mark each one off once it has been set against the supplier's account or collected from the bank.</p>
           </div>
         </div>
         <div class="content" id="payment-con-table"><div class="skeleton" aria-hidden="true"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div></div>
@@ -767,8 +767,9 @@
             <summary>IRJ numbering and PO registration by company</summary>
             <div class="admin-collapsible-content">
               <p class="admin-help">
-                Automatic companies continue from the latest paper IRJ.
-                Manual companies require a six-digit IRJ during registration.
+                Every invoice gets its IRJ number when it is registered.
+                Automatic companies continue from the latest paper IRJ; for
+                manual companies Purchase Ledger enters the six digits.
                 PO invoices are registered in Dynamics or Card Manager, as set
                 for their company; nominal invoices always go to Sage.
               </p>

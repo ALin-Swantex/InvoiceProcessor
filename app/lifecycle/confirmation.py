@@ -1,7 +1,8 @@
-"""Stage 2: Purchase Ledger confirmation, IRJ numbering, PO matching and Sage registration."""
+"""Stage 2: Purchase Ledger confirmation, registration (which gives the IRJ number) and PO matching."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 import json
 
@@ -259,8 +260,8 @@ class ConfirmationStage(LifecycleBase):
         if number_warnings:
             raise InvoiceLifecycleError(" ".join(number_warnings))
 
-        # Claim the invoice before allocating an IRJ, so a double submit (or
-        # a manual confirm racing auto-confirm) cannot allocate two numbers.
+        # Claim the invoice, so a double submit (or a manual confirm racing
+        # auto-confirm) cannot route it twice.
         with self._claimed(
             invoice,
             Status.PROCESSING_CONFIRMATION,
@@ -314,32 +315,13 @@ class ConfirmationStage(LifecycleBase):
                     )
                     return record
 
-            manual_irj = self._uses_manual_irj(company_profile.name)
+            # The IRJ number is given at registration. An invoice routed again
+            # keeps the one it has, unless it moved to another company.
             irj_number = (
                 invoice.irj_number
                 if self._irj_belongs_to_company(invoice, company_profile.name)
                 else None
-                if manual_irj
-                else self._allocate_irj(company_profile.name)
             )
-            if irj_number and irj_number != invoice.irj_number:
-                # Record the allocation straight away. If routing or SharePoint
-                # filing fails below, a retry reuses this number instead of
-                # allocating another one and leaving a gap in the sequence.
-                try:
-                    invoice = save_claimed(
-                        irj_number=irj_number, company=company_profile.name
-                    )
-                except Exception as error:
-                    # Another request took the number after _allocate_irj
-                    # checked it; PostgreSQL's unique (company, IRJ) index
-                    # refuses the second save.
-                    if _is_unique_violation(error):
-                        raise InvoiceLifecycleError(
-                            f"IRJ number {irj_number} was just taken by another "
-                            "invoice. Confirm again to allocate the next one."
-                        ) from error
-                    raise
             try:
                 decision = route_confirmed_invoice(
                     ConfirmedInvoice(
@@ -348,7 +330,7 @@ class ConfirmationStage(LifecycleBase):
                         company_folder=company_profile.company_folder,
                         original_filename=invoice.original_filename,
                         irj_number=irj_number,
-                        defer_irj=manual_irj,
+                        defer_irj=irj_number is None,
                         purchase_order_number=purchase_order_number,
                         po_matching_folder=company_profile.po_matching_folder,
                         purchase_ledger_recipient=purchase_ledger_email(),
@@ -360,7 +342,11 @@ class ConfirmationStage(LifecycleBase):
             except RoutingValidationError as error:
                 raise InvoiceLifecycleError(str(error)) from error
 
-            self._move_pdf_in_sharepoint(invoice, decision.destination_folder, decision.destination_filename)
+            self._move_pdf_in_sharepoint(
+                invoice,
+                decision.destination_folder,
+                self._filed_filename(replace(invoice, irj_number=irj_number)),
+            )
 
             base_fields: dict[str, object] = {
                 **submitted_fields,
@@ -409,7 +395,10 @@ class ConfirmationStage(LifecycleBase):
             )
             self._log_purchase_ledger(
                 event_type="sage_registration_pending",
-                message=f"Invoice {irj_number} ({supplier}) is awaiting Sage registration.",
+                message=(
+                    f"Invoice {irj_number or invoice.original_filename} ({supplier}) "
+                    "is awaiting Sage registration."
+                ),
                 invoice_id=invoice_id,
             )
             return record
@@ -551,11 +540,13 @@ class ConfirmationStage(LifecycleBase):
         self,
         invoice_id: int,
         *,
-        irj_number: str,
+        irj_number: str | None = None,
         recorded_by: str,
     ) -> InvoiceRecord:
         """Record the invoice's registration in Sage (nominal), Dynamics or
-        Card Manager (PO). A nominal invoice then goes to its approvers; a PO
+        Card Manager (PO), which is when it gets its IRJ number: the one typed
+        by Purchase Ledger or, for a company with automatic numbering, the
+        next in its sequence. A nominal invoice then goes to its approvers; a PO
         invoice to PO Matching, which is its approval. The sage_registered_*
         fields record the registration whichever system it was."""
         invoice = self._require_invoice(invoice_id)
@@ -571,8 +562,9 @@ class ConfirmationStage(LifecycleBase):
                 f"Invoice {invoice_id} is not awaiting registration "
                 f"(status: {invoice.status})."
             )
-        normalized_irj = irj_number.strip()
-        if not is_irj_number(normalized_irj):
+        normalized_irj = (irj_number or "").strip() or (invoice.irj_number or "")
+        allocate = not normalized_irj and not self._uses_manual_irj(str(invoice.company))
+        if not allocate and not is_irj_number(normalized_irj):
             raise InvoiceLifecycleError(
                 "The IRJ number must contain exactly six digits."
             )
@@ -581,8 +573,12 @@ class ConfirmationStage(LifecycleBase):
                 f"The IRJ number cannot be changed on retry; invoice {invoice_id} "
                 f"was registered as IRJ {invoice.irj_number}."
             )
-        existing = self.invoice_store.get_by_irj_number(
-            normalized_irj, str(invoice.company)
+        existing = (
+            None
+            if allocate
+            else self.invoice_store.get_by_irj_number(
+                normalized_irj, str(invoice.company)
+            )
         )
         if existing is not None and existing.id != invoice_id:
             raise InvoiceLifecycleError(
@@ -592,32 +588,38 @@ class ConfirmationStage(LifecycleBase):
 
         now = datetime.now(timezone.utc).isoformat()
         if not retrying_missing_route:
-            try:
-                invoice = self.invoice_store.update_fields(
-                    invoice_id,
-                    irj_number=normalized_irj,
-                    sage_registered_at=now,
-                    sage_reference=None,
-                    sage_registered_by=recorded_by,
-                )
-            except Exception as error:
-                # Two requests can pass the check above together; the unique
-                # (company, IRJ) index then rejects the second. Report that as
-                # a normal lifecycle error, not an unhandled database error.
-                if _is_unique_violation(error):
-                    raise InvoiceLifecycleError(
-                        f"IRJ number {normalized_irj} is already assigned to "
-                        "another invoice."
-                    ) from error
-                raise
+            # Claimed, so a double click cannot allocate two numbers. The number
+            # is saved before the invoice moves on: if filing its PDF then
+            # fails, a retry reuses it and the sequence has no gap.
+            with self._claimed(invoice) as save:
+                if allocate:
+                    # Read again: an earlier click may have just been given one.
+                    normalized_irj = self._require_invoice(
+                        invoice_id
+                    ).irj_number or self._allocate_irj(str(invoice.company))
+                try:
+                    invoice = save(
+                        status=invoice.status,
+                        irj_number=normalized_irj,
+                        sage_registered_at=now,
+                        sage_reference=None,
+                        sage_registered_by=recorded_by,
+                    )
+                except Exception as error:
+                    # Two requests can pass the check above together; the unique
+                    # (company, IRJ) index then rejects the second. Report that as
+                    # a normal lifecycle error, not an unhandled database error.
+                    if _is_unique_violation(error):
+                        raise InvoiceLifecycleError(
+                            f"IRJ number {normalized_irj} is already assigned to "
+                            "another invoice."
+                        ) from error
+                    raise
 
         if invoice.invoice_type == "po":
+            # Already in PO Match; filing it again adds the IRJ number to its name.
             record = self._transition(
-                invoice,
-                Status.AWAITING_PO_MATCHING,
-                # Filed in PO Match already, unless it is retried from Needs Review.
-                move_pdf=invoice.status == Status.NEEDS_REVIEW,
-                review_reason=None,
+                invoice, Status.AWAITING_PO_MATCHING, review_reason=None
             )
             self._log_purchase_ledger(
                 event_type="po_awaiting_match",

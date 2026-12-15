@@ -55,8 +55,8 @@ class InvoiceDetailsRequest(BaseModel):
 
 class InvoiceConfirmRequest(InvoiceDetailsRequest):
     """Purchase Ledger's confirmation of AI-extracted (or manually entered)
-    invoice fields. Triggers IRJ numbering, PO/nominal routing to
-    registration, and SharePoint filing."""
+    invoice fields. Triggers PO/nominal routing to registration and
+    SharePoint filing."""
 
     override_duplicate: bool = False
     correction_reason: str | None = None
@@ -104,7 +104,8 @@ class ResumeApprovalRequest(BaseModel):
 
 
 class SageRegistrationRequest(BaseModel):
-    irj_number: str
+    # Left out, a company with automatic numbering gets its next IRJ number.
+    irj_number: str | None = None
 
 
 class PaymentRouteRequest(BaseModel):
