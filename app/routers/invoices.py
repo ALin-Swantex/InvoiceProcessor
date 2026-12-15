@@ -13,10 +13,9 @@ from fastapi.responses import FileResponse
 
 from app.activity_feed import ROLE_PURCHASE_LEDGER
 from app.approval_matrix import ALL_COMPANIES
-from app.auth import ROLE_APPROVER_1, ROLE_APPROVER_2, User, get_current_user, require_role
+from app.auth import User, get_current_user, require_role
 from app.deps import (
     approver_scope,
-    normalized_email,
     get_lifecycle,
     invoice_for_user,
     invoice_is_visible_to_user,
@@ -411,7 +410,7 @@ def filter_invoices(
             detail="Provide an IRJ number, company, or supplier.",
         )
     scope = approver_scope(user)
-    if scope is not None and not normalized_email(user.email):
+    if scope == "":
         return []
     return [
         _with_audit_trail(app, invoice) if normalized_irj else asdict(invoice)
@@ -575,17 +574,9 @@ def approve_invoice(
     user: User = Depends(require_role(*ROLES_APPROVERS_ADMIN)),
 ) -> dict[str, object]:
     app = http_request.app
-    # Approver 1 may only decide level-1 approvals, Approver 2 only
-    # level-2 -- each approver is a distinct human decision step and must
-    # not be able to act on the other level. Admin may act at either level (support/break-glass).
-    if user.role == ROLE_APPROVER_1 and request.level != 1:
-        raise HTTPException(
-            status_code=403, detail="Approver 1 can only decide level-1 approvals."
-        )
-    if user.role == ROLE_APPROVER_2 and request.level != 2:
-        raise HTTPException(
-            status_code=403, detail="Approver 2 can only decide level-2 approvals."
-        )
+    # An approver may only decide the level this invoice names them for, and
+    # never both levels of one invoice: each is a distinct human decision step.
+    # Admin may act at either level (support/break-glass).
     require_assigned_approver(app, invoice_id, user, request.level)
     return lifecycle_action(
         get_lifecycle(app).decide_approval,

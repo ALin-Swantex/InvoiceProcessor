@@ -37,10 +37,12 @@ const REGISTRATION_SYSTEMS = {
 const ROLE_TABS = {
   "admin": ["search", "incoming", "statements", "needs-review", "sage-registration", "dynamics-registration", "card-manager-registration", "po-matching", "approver1", "approver2", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents", "admin"],
   "purchase_ledger": ["search", "incoming", "statements", "needs-review", "sage-registration", "dynamics-registration", "card-manager-registration", "po-matching", "on-hold", "approved", "payment-bacs", "payment-bankline", "payment-foreign-poa", "payment-con", "reconciliation", "complete", "rejected", "customs-documents"],
-  "approver1": ["search", "statements", "approver1", "on-hold"],
-  "approver2": ["search", "statements", "approver2", "on-hold"],
+  "approver1": ["search", "statements", "approver1", "approver2", "on-hold"],
+  "approver2": ["search", "statements", "approver1", "approver2", "on-hold"],
   "purchasing": ["search", "statements", "po-matching"],
 };
+
+const APPROVER_ROLES = ["approver1", "approver2"];
 
 const picker = document.getElementById("invoice-picker");
 const pdfFrame = document.getElementById("pdf-frame");

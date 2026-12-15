@@ -31,6 +31,12 @@ logger = logging.getLogger("invoice_processor")
 _RECORD_COLUMNS = tuple(InvoiceRecord.__dataclass_fields__)
 _UPDATABLE_COLUMNS = frozenset(_RECORD_COLUMNS) - {"id"}
 _SELECT_COLUMNS = ", ".join(_RECORD_COLUMNS)
+# Takes the email twice: an approver can be named at either level. Written to
+# use the indexes of migration 014.
+_NAMES_APPROVER = (
+    "(lower(btrim(approver1_email)) = lower(btrim(%s)) "
+    "OR lower(btrim(approver2_email)) = lower(btrim(%s)))"
+)
 
 
 class PostgresInvoiceStore:
@@ -161,17 +167,14 @@ class PostgresInvoiceStore:
     def list_workqueue(
         self,
         limit: int = 500,
-        approver: tuple[int, str] | None = None,
+        approver: str | None = None,
     ) -> list[InvoiceRecord]:
-        """All unfinished invoices plus the newest `limit` finished ones."""
+        """All unfinished invoices plus the newest `limit` finished ones, only
+        those naming the `approver` email (at either level) when given."""
         self._validate_limit(limit, maximum=500)
         scope, scope_args = "", ()
         if approver is not None:
-            level, email = approver
-            if level not in (1, 2):
-                raise ValueError("Approval level must be 1 or 2.")
-            scope = f"lower(btrim(approver{level}_email)) = lower(btrim(%s)) AND "
-            scope_args = (email,)
+            scope, scope_args = f"{_NAMES_APPROVER} AND ", (approver, approver)
         terminal = list(TERMINAL_STATUSES)
         return self._query_many(
             f"SELECT {_SELECT_COLUMNS} FROM invoices WHERE {scope}"
@@ -187,7 +190,7 @@ class PostgresInvoiceStore:
         irj_number: str | None = None,
         company: str | None = None,
         supplier: str | None = None,
-        approver: tuple[int, str] | None = None,
+        approver: str | None = None,
     ) -> list[InvoiceRecord]:
         """Exact (trimmed, case-insensitive) match on the filters given."""
         clauses: list[str] = []
@@ -202,11 +205,8 @@ class PostgresInvoiceStore:
             clauses.append("lower(btrim(supplier)) = lower(%s)")
             args.append(_norm(supplier))
         if approver is not None:
-            level, email = approver
-            if level not in (1, 2):
-                raise ValueError("Approval level must be 1 or 2.")
-            clauses.append(f"lower(btrim(approver{level}_email)) = lower(btrim(%s))")
-            args.append(email)
+            clauses.append(_NAMES_APPROVER)
+            args.extend((approver, approver))
         if not clauses:
             return []
         return self._query_many(

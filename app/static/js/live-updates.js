@@ -3,6 +3,16 @@ window.addEventListener("beforeunload", () => {
   if (activityEventSource !== null) activityEventSource.close();
 });
 
+function isEventForUser(event) {
+  if (event.target_role === "all") return true;
+  if (!APPROVER_ROLES.includes(currentUser?.role)) {
+    return event.target_role === currentUser?.role;
+  }
+  const level = APPROVER_ROLES.indexOf(event.target_role) + 1;
+  const invoice = invoices.find(item => item.id === event.invoice_id);
+  return level > 0 && Boolean(invoice) && isAssignedApprover(invoice, level);
+}
+
 async function pollActivity() {
   try {
     const url = lastActivityId === null
@@ -12,16 +22,14 @@ async function pollActivity() {
     if (!response.ok) return;
     const events = await response.json();
     if (!events.length) return;
-    const currentRole = currentUser ? currentUser.role : null;
-    let sawInvoiceEvent = false;
+    lastActivityId = events[events.length - 1].id;
+    // Load first: the invoice says whether an approver's event is for them.
+    if (events.some(event => event.invoice_id)) await loadInvoices();
     for (const event of events) {
-      lastActivityId = event.id;
-      if (event.target_role === currentRole || event.target_role === "all") {
+      if (isEventForUser(event)) {
         showToast(event.message, event.event_type.includes("error") || event.event_type === "rejected");
       }
-      if (event.invoice_id) sawInvoiceEvent = true;
     }
-    if (sawInvoiceEvent) await loadInvoices();
   } catch (error) {
     // Network errors are ignored; polling retries on the next tick.
   }

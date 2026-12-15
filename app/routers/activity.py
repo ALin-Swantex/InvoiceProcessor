@@ -9,8 +9,8 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
-from app.auth import ROLE_APPROVER_1, ROLE_APPROVER_2, User, get_current_user
-from app.deps import invoice_is_visible_to_user
+from app.auth import User, get_current_user
+from app.deps import APPROVER_ROLES, invoice_is_visible_to_user
 
 router = APIRouter()
 
@@ -23,7 +23,7 @@ def activity(
     app = http_request.app
     page_size = 50
     events = app.state.activity_feed.list_since(since_id, page_size)
-    if user.role in {ROLE_APPROVER_1, ROLE_APPROVER_2}:
+    if user.role in APPROVER_ROLES:
         # Filter page by page until something is visible or the feed runs
         # out: the UI only moves its cursor past a non-empty response, so a
         # full page of other approvers' events must not end the scan.

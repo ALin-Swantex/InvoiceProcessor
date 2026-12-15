@@ -37,6 +37,8 @@ from app.sharepoint import SharePointClient, SharePointError
 
 logger = logging.getLogger("invoice_processor")
 
+APPROVER_ROLES = frozenset({ROLE_APPROVER_1, ROLE_APPROVER_2})
+
 
 def get_lifecycle(app: FastAPI) -> InvoiceLifecycle:
     # Lazily attach a SharePoint client from the environment the first
@@ -197,18 +199,15 @@ def invoice_is_visible_to_user(
     invoice: InvoiceRecord,
     user: User,
 ) -> bool:
-    """Limit approvers to invoices assigned to their Entra identity."""
-    if user.role not in {ROLE_APPROVER_1, ROLE_APPROVER_2}:
+    """Limit approvers to invoices that name their Entra identity, at either
+    level: one person can be first approver for a supplier and second for another."""
+    if user.role not in APPROVER_ROLES:
         return True
     user_email = normalized_email(user.email)
-    if not user_email:
-        return False
-    assigned_email = (
-        invoice.approver1_email
-        if user.role == ROLE_APPROVER_1
-        else invoice.approver2_email
+    return bool(user_email) and user_email in (
+        normalized_email(invoice.approver1_email),
+        normalized_email(invoice.approver2_email),
     )
-    return normalized_email(assigned_email) == user_email
 
 
 def invoice_for_user(app: FastAPI, invoice_id: int, user: User) -> InvoiceRecord:
@@ -220,19 +219,15 @@ def invoice_for_user(app: FastAPI, invoice_id: int, user: User) -> InvoiceRecord
     return invoice
 
 
-def approver_scope(user: User) -> tuple[int, str] | None:
-    """(level, email) when the user is an approver, else None."""
-    if user.role == ROLE_APPROVER_1:
-        return (1, user.email)
-    if user.role == ROLE_APPROVER_2:
-        return (2, user.email)
-    return None
+def approver_scope(user: User) -> str | None:
+    """An approver's email ("" if they have none), else None: no limit."""
+    return normalized_email(user.email) if user.role in APPROVER_ROLES else None
 
 
 def invoices_for_user(app: FastAPI, user: User, limit: int) -> list[InvoiceRecord]:
     """Everything still in progress plus the newest `limit` finished invoices."""
     scope = approver_scope(user)
-    if scope is not None and not normalized_email(user.email):
+    if scope == "":
         return []
     return app.state.invoice_store.list_workqueue(limit, scope)
 
@@ -248,15 +243,23 @@ def require_assigned_approver(
         raise HTTPException(status_code=404, detail="Invoice was not found.")
     if user.role == ROLE_ADMIN:
         return invoice
-    expected_role = ROLE_APPROVER_1 if level == 1 else ROLE_APPROVER_2
     assigned_email = (
         invoice.approver1_email if level == 1 else invoice.approver2_email
     )
+    user_email = normalized_email(user.email)
     if (
-        user.role != expected_role
-        or not normalized_email(user.email)
-        or normalized_email(user.email) != normalized_email(assigned_email)
+        user.role not in APPROVER_ROLES
+        or not user_email
+        or user_email != normalized_email(assigned_email)
     ):
         # Same response as a missing invoice (see invoice_for_user).
         raise HTTPException(status_code=404, detail="Invoice was not found.")
+    if level == 2 and user_email == normalized_email(invoice.approver1_email):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "You are also this invoice's first approver. The second "
+                "approval must come from someone else."
+            ),
+        )
     return invoice

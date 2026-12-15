@@ -212,6 +212,13 @@ class MetricInvoice:
 METRIC_COLUMNS = tuple(MetricInvoice.__dataclass_fields__)
 
 
+# Takes the email twice: an approver can be named at either level.
+_NAMES_APPROVER = (
+    "(lower(trim(approver1_email)) = lower(trim(?)) "
+    "OR lower(trim(approver2_email)) = lower(trim(?)))"
+)
+
+
 def _norm(value: object) -> str:
     """Trimmed value for a lower(...) = lower(?) comparison. Python's casefold()
     is not used: it turns "ß" into "ss", which SQL lower() does not, so a
@@ -349,19 +356,16 @@ class InvoiceStore:
     def list_workqueue(
         self,
         limit: int = 500,
-        approver: tuple[int, str] | None = None,
+        approver: str | None = None,
     ) -> list[InvoiceRecord]:
-        """All unfinished invoices plus the newest `limit` finished ones."""
+        """All unfinished invoices plus the newest `limit` finished ones, only
+        those naming the `approver` email (at either level) when given."""
         if limit < 1 or limit > 500:
             raise ValueError("Invoice limit must be between 1 and 500.")
         terminal = ",".join("?" for _ in TERMINAL_STATUSES)
         scope, scope_args = "", ()
         if approver is not None:
-            level, email = approver
-            if level not in (1, 2):
-                raise ValueError("Approval level must be 1 or 2.")
-            scope = f"lower(trim(approver{level}_email)) = lower(trim(?)) AND "
-            scope_args = (email,)
+            scope, scope_args = f"{_NAMES_APPROVER} AND ", (approver, approver)
         with self._connect() as connection:
             rows = connection.execute(
                 f"SELECT * FROM invoices WHERE {scope}(status NOT IN ({terminal}) "
@@ -377,7 +381,7 @@ class InvoiceStore:
         irj_number: str | None = None,
         company: str | None = None,
         supplier: str | None = None,
-        approver: tuple[int, str] | None = None,
+        approver: str | None = None,
     ) -> list[InvoiceRecord]:
         """Exact (trimmed, case-insensitive) match on the filters given."""
         clauses: list[str] = []
@@ -392,11 +396,8 @@ class InvoiceStore:
             clauses.append("lower(trim(supplier)) = lower(?)")
             args.append(_norm(supplier))
         if approver is not None:
-            level, email = approver
-            if level not in (1, 2):
-                raise ValueError("Approval level must be 1 or 2.")
-            clauses.append(f"lower(trim(approver{level}_email)) = lower(trim(?))")
-            args.append(email)
+            clauses.append(_NAMES_APPROVER)
+            args.extend((approver, approver))
         if not clauses:
             return []
         with self._connect() as connection:

@@ -299,6 +299,10 @@ Processor Enterprise Application. Assign exactly one supported app role:
 | `InvoiceProcessor.Approver2` | Approver 2 |
 | `InvoiceProcessor.Purchasing` | Purchasing |
 
+Either approver role is enough for someone who approves at both levels: an
+approver acts on each invoice that names their sign-in address, as first or
+second approver. Nobody can give both approvals on the same invoice.
+
 The application does not maintain a users table. Its local authentication
 database contains only session and OAuth-flow state. Local password login is an
 explicit development/test option only.

@@ -61,8 +61,8 @@ def test_workqueue_keeps_old_unfinished_invoices_but_caps_finished_ones(
     queue = {invoice.id for invoice in store.list_workqueue(2)}
 
     assert queue == {old_open, done[-1], done[-2]}
-    assert {i.id for i in store.list_workqueue(2, (2, " A@x.com "))} == {old_open}
-    assert store.list_workqueue(2, (1, "a@x.com")) == []
+    assert {i.id for i in store.list_workqueue(2, " A@x.com ")} == {old_open}
+    assert store.list_workqueue(2, "b@x.com") == []
 
 
 def test_search_matches_trimmed_case_insensitive_and_scopes_to_approver(
@@ -76,7 +76,11 @@ def test_search_matches_trimmed_case_insensitive_and_scopes_to_approver(
 
     assert len(store.search(company=" acme ", supplier="BOLT LTD")) == 2
     assert [i.id for i in store.search(irj_number="000007")] == [mine]
-    assert [i.id for i in store.search(company="acme", approver=(1, "A@x.com"))] == [mine]
+    assert [i.id for i in store.search(company="acme", approver="A@x.com")] == [mine]
+    also_mine = _add(store, 3, tmp_path, company="Acme",
+                     approver1_email="other@x.com", approver2_email="a@x.com")
+    found = store.search(company="acme", approver="A@x.com")
+    assert {i.id for i in found} == {mine, also_mine}
     assert store.search() == []
 
 

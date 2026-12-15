@@ -522,13 +522,101 @@ def test_duplicate_review_cannot_use_generic_acceptance(tmp_path: Path) -> None:
     assert response.status_code == 422
 
 
-def test_approver1_cannot_decide_level_2(tmp_path: Path) -> None:
-    client = make_client(tmp_path)
-    login(client, "jordan.blake", "ChangeMe-App1!")
-    response = client.post(
-        "/api/invoices/1/approve", json={"level": 2, "decision": "approved"}
+def _awaiting_approval(
+    client: TestClient,
+    tmp_path: Path,
+    irj_number: str,
+    *,
+    level: int,
+    approver1_email: str,
+    approver2_email: str | None = None,
+) -> int:
+    store = client.app.state.invoice_store
+    pdf = tmp_path / f"{irj_number}.pdf"
+    pdf.write_bytes(VALID_PDF_BYTES)
+    invoice = store.add_from_outlook(
+        message={"id": irj_number},
+        attachment={"id": irj_number, "name": pdf.name},
+        stored_path=pdf,
     )
-    assert response.status_code == 403
+    return store.update_fields(
+        invoice.id,
+        company="Acme Trading Ltd",
+        supplier="Supplier Ltd",
+        irj_number=irj_number,
+        invoice_type="nominal",
+        status=f"Awaiting Approval {level}",
+        approver1_name="First",
+        approver1_email=approver1_email,
+        approver2_name="Second" if approver2_email else None,
+        approver2_email=approver2_email,
+    ).id
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "email"),
+    [
+        ("jordan.blake", "ChangeMe-App1!", "jordan.blake@example.test"),
+        ("sam.ellis", "ChangeMe-App2!", "sam.ellis@example.test"),
+    ],
+)
+def test_either_approver_role_approves_at_the_level_the_invoice_names_them_for(
+    tmp_path: Path, username: str, password: str, email: str
+) -> None:
+    client = make_client(tmp_path)
+    sole = _awaiting_approval(
+        client, tmp_path, "100001", level=1, approver1_email=email
+    )
+    second = _awaiting_approval(
+        client, tmp_path, "100002", level=2,
+        approver1_email="other@example.test", approver2_email=email,
+    )
+    not_yet = _awaiting_approval(
+        client, tmp_path, "100003", level=1,
+        approver1_email="other@example.test", approver2_email=email,
+    )
+    login(client, username, password)
+
+    listed = {invoice["id"] for invoice in client.get("/api/invoices").json()}
+    assert listed == {sole, second, not_yet}
+    found = client.get("/api/invoice-search/filter?supplier=Supplier%20Ltd").json()
+    assert {invoice["id"] for invoice in found} == listed
+
+    def approve(invoice_id: int, level: int):
+        return client.post(
+            f"/api/invoices/{invoice_id}/approve",
+            json={"level": level, "decision": "approved"},
+        )
+
+    # Second approver here, so the first approval is not theirs to give.
+    assert approve(not_yet, 1).status_code == 404
+    assert approve(sole, 1).status_code == 200
+    assert approve(second, 2).status_code == 200
+
+
+def test_one_person_cannot_give_both_approvals_on_an_invoice(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    email = "jordan.blake@example.test"
+    invoice_id = _awaiting_approval(
+        client, tmp_path, "100001", level=1,
+        approver1_email=email, approver2_email=f" {email.upper()} ",
+    )
+    login(client, "jordan.blake", "ChangeMe-App1!")
+
+    first = client.post(
+        f"/api/invoices/{invoice_id}/approve",
+        json={"level": 1, "decision": "approved"},
+    )
+    assert first.status_code == 200
+    second = client.post(
+        f"/api/invoices/{invoice_id}/approve",
+        json={"level": 2, "decision": "approved"},
+    )
+
+    assert second.status_code == 403
+    assert "someone else" in second.json()["detail"]
+    record = client.app.state.invoice_store.get(invoice_id)
+    assert record.status == "Awaiting Approval 2"
 
 
 def test_approvers_only_see_and_act_on_their_assigned_invoices(

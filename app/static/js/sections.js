@@ -277,6 +277,15 @@ function paymentRunActions(invoice) {
   `;
 }
 
+// An approver can be first on some invoices and second on others; each queue
+// shows only what they decide at that level. Other roles see every invoice.
+function isAssignedApprover(invoice, level) {
+  if (!APPROVER_ROLES.includes(currentUser?.role)) return true;
+  const email = String(currentUser.email || "").trim().toLowerCase();
+  const assigned = String(invoice[`approver${level}_email`] || "").trim().toLowerCase();
+  return email !== "" && assigned === email;
+}
+
 function approvalActions(level) {
   return invoice => `
     ${pdfLinkButton(invoice)}
@@ -364,13 +373,13 @@ const SECTIONS = [
   {
     tab: "approver1",
     // A queried invoice waits in On Hold / Query until the query is resolved.
-    filter: invoice => invoice.hold_level !== 1,
+    filter: invoice => invoice.hold_level !== 1 && isAssignedApprover(invoice, 1),
     actions: approvalActions(1),
     empty: ["No approvals waiting", "Invoices routed to you as first approver will appear here."],
   },
   {
     tab: "approver2",
-    filter: invoice => invoice.hold_level !== 2,
+    filter: invoice => invoice.hold_level !== 2 && isAssignedApprover(invoice, 2),
     actions: approvalActions(2),
     empty: ["No approvals waiting", "Invoices that need a second approval will appear here."],
   },
