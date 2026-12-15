@@ -1,6 +1,8 @@
 """Workflow steps must not overwrite newer state, leak IRJ numbers or strand PDFs."""
 
 import sqlite3
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -529,6 +531,116 @@ def test_a_failed_pdf_move_leaves_the_invoice_where_it_was(
     record = store.get(invoice_id)
     assert record.status == "Paid / Awaiting Bank Reconciliation"
     assert record.reconciled_at is None
+
+
+# Run in its own process, which dies while the invoice's PDF is being filed.
+_CRASH_MID_ACTION = """
+import os, sys
+from pathlib import Path
+from tests.test_lifecycle_hardening import _lifecycle
+
+lifecycle, store, invoice_id = _lifecycle(Path(sys.argv[1]))
+store.update_fields(
+    invoice_id,
+    status="Paid / Awaiting Bank Reconciliation",
+    company="Acme Trading Ltd",
+    irj_number="000001",
+)
+lifecycle._move_pdf_in_sharepoint = lambda *args: os._exit(9)
+lifecycle.mark_reconciled(invoice_id, reconciliation_date="2026-11-24", notes=None)
+"""
+
+
+def test_an_invoice_caught_in_a_crash_is_put_back(tmp_path: Path) -> None:
+    crashed = subprocess.run(
+        [sys.executable, "-c", _CRASH_MID_ACTION, str(tmp_path)],
+        cwd=Path(__file__).parent.parent,
+    )
+    assert crashed.returncode == 9
+    lifecycle, store, invoice_id = _lifecycle(tmp_path)  # the app starts again
+    assert store.get(invoice_id).status == "Processing Update"
+
+    # Not yet: another process may still be working on a recent claim.
+    assert lifecycle.release_stuck_claims(900) == 0
+    assert store.get(invoice_id).status == "Processing Update"
+
+    assert lifecycle.release_stuck_claims(0) == 1
+
+    record = store.get(invoice_id)
+    assert record.status == "Paid / Awaiting Bank Reconciliation"
+    assert record.claimed_from_status is None and record.claimed_at is None
+    event = lifecycle.activity_feed.list_for_invoice(invoice_id)[-1]
+    assert event.invoice_id == invoice_id
+    assert "back in Paid / Awaiting Bank Reconciliation" in event.message
+    assert lifecycle.release_stuck_claims(0) == 0
+    done = lifecycle.mark_reconciled(
+        invoice_id, reconciliation_date="2026-11-24", notes=None
+    )
+    assert done.status == "Reconciled / Complete"
+
+
+@pytest.mark.parametrize(
+    "claim_status",
+    [
+        "Processing Update",
+        "Processing Confirmation",
+        "Processing Approval 1",
+        "Processing Approval 2",
+    ],
+)
+def test_every_kind_of_stuck_claim_is_released(
+    tmp_path: Path, claim_status: str
+) -> None:
+    lifecycle, store, invoice_id = _lifecycle(tmp_path)
+    store.update_fields(invoice_id, status="Needs Review")
+    claim = lifecycle._claimed(store.get(invoice_id), claim_status)
+    claim.__enter__()  # and never leaves, as if the process had died
+    assert store.get(invoice_id).status == claim_status
+
+    assert lifecycle.release_stuck_claims(0) == 1
+
+    assert store.get(invoice_id).status == "Needs Review"
+
+
+def test_an_action_whose_claim_was_released_cannot_save(tmp_path: Path) -> None:
+    lifecycle, store, invoice_id = _lifecycle(tmp_path)
+    store.update_fields(invoice_id, status="Needs Review")
+
+    with pytest.raises(InvoiceLifecycleError, match="could not be saved"):
+        with lifecycle._claimed(store.get(invoice_id)) as save:
+            assert lifecycle.release_stuck_claims(0) == 1
+            save(status="Approved")
+
+    assert store.get(invoice_id).status == "Needs Review"
+
+
+def test_a_claim_is_recorded_only_while_it_is_held(tmp_path: Path) -> None:
+    lifecycle, store, invoice_id = _lifecycle(tmp_path)
+    store.update_fields(invoice_id, status="Needs Review")
+
+    with pytest.raises(OSError):
+        with lifecycle._claimed(store.get(invoice_id)):
+            raise OSError("SharePoint timed out")
+    failed = store.get(invoice_id)
+    assert (failed.status, failed.claimed_from_status, failed.claimed_at) == (
+        "Needs Review",
+        None,
+        None,
+    )
+
+    with lifecycle._claimed(failed) as save:
+        held = save(irj_number="000001")  # an intermediate save keeps the claim
+        assert held.claimed_from_status == "Needs Review" and held.claimed_at
+        finished = save(status="Approved")
+    assert finished.claimed_from_status is None and finished.claimed_at is None
+
+
+def test_a_claim_without_a_saved_status_is_left_alone(tmp_path: Path) -> None:
+    lifecycle, store, invoice_id = _lifecycle(tmp_path)
+    store.update_fields(invoice_id, status="Processing Update")
+
+    assert lifecycle.release_stuck_claims(0) == 0
+    assert store.get(invoice_id).status == "Processing Update"
 
 
 def test_a_second_action_on_a_claimed_invoice_is_refused(

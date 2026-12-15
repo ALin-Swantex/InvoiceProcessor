@@ -103,6 +103,8 @@ LIFECYCLE_COLUMNS: dict[str, str] = {
     "reviewed_by": "TEXT",
     "correction_reason": "TEXT",
     "corrected_fields_json": "TEXT",
+    "claimed_from_status": "TEXT",
+    "claimed_at": "TEXT",
 }
 
 
@@ -190,6 +192,8 @@ class InvoiceRecord:
     reviewed_by: str | None = None
     correction_reason: str | None = None
     corrected_fields_json: str | None = None
+    claimed_from_status: str | None = None
+    claimed_at: str | None = None
 
 
 @dataclass(frozen=True)

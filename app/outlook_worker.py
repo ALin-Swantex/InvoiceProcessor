@@ -127,6 +127,7 @@ class OutlookInvoiceWorker:
         extraction_runner: Callable[[int], object] | None = None,
         incoming_monitor: SharePointIncomingMonitor | None = None,
         scheduled_notification_runner: Callable[[], int] | None = None,
+        stuck_claim_runner: Callable[[float], int] | None = None,
         *,
         concurrency: int | None = None,
         claim_keepalive_seconds: float | None = None,
@@ -137,6 +138,7 @@ class OutlookInvoiceWorker:
         self.extraction_runner = extraction_runner
         self.incoming_monitor = incoming_monitor
         self.scheduled_notification_runner = scheduled_notification_runner
+        self.stuck_claim_runner = stuck_claim_runner
         if concurrency is None:
             concurrency = env_int("OUTLOOK_WORKER_CONCURRENCY", DEFAULT_CONCURRENCY)
         self.concurrency = max(1, concurrency)
@@ -380,6 +382,11 @@ class OutlookInvoiceWorker:
     def reclaim_stale_notifications(self, older_than_seconds: float) -> int:
         return int(self.notification_store.reclaim_stale(older_than_seconds))
 
+    def release_stuck_claims(self, older_than_seconds: float) -> int:
+        if self.stuck_claim_runner is None:
+            return 0
+        return self.stuck_claim_runner(older_than_seconds)
+
     async def retry_stuck_extractions(self, older_than_seconds: float) -> int:
         """Run extraction again for invoices left in Awaiting AI Extraction
         (the extraction failed after the invoice was registered, for example
@@ -485,6 +492,7 @@ def build_worker_from_environment(
         extraction_runner,
         incoming_monitor,
         lifecycle.process_scheduled_notifications,
+        lifecycle.release_stuck_claims,
         claim_keepalive_seconds=claim_keepalive_seconds,
     )
 
@@ -609,6 +617,13 @@ async def run_worker_loop(
                     logger.warning(
                         "Reclaimed %d Outlook queue item(s) stuck in processing.",
                         reclaimed,
+                    )
+                released = await asyncio.to_thread(
+                    worker.release_stuck_claims, settings.stale_processing_seconds
+                )
+                if released:
+                    logger.warning(
+                        "Put back %d invoice(s) left in a Processing status.", released
                     )
             processed = await worker.process_next()
             if not processed and settings.local_polling_enabled and not stop_event.is_set():

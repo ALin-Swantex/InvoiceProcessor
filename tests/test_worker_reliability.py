@@ -176,12 +176,17 @@ class FakeLoopWorker:
         self.scans = 0
         self.reminders = 0
         self.reclaims: list[float] = []
+        self.claim_releases: list[float] = []
         self.polled_since: list[datetime | None] = []
         self.stuck_checks = 0
         self.on_process = None
 
     def reclaim_stale_notifications(self, older_than_seconds: float) -> int:
         self.reclaims.append(older_than_seconds)
+        return 0
+
+    def release_stuck_claims(self, older_than_seconds: float) -> int:
+        self.claim_releases.append(older_than_seconds)
         return 0
 
     async def process_next(self) -> bool:
@@ -533,6 +538,17 @@ def test_stuck_extraction_sweep_runs_on_its_own_interval() -> None:
     _idle_loop(worker, settings, ticks=25)  # one simulated second per tick
 
     assert worker.stuck_checks == 3  # t=1, 11, 21
+
+
+def test_stuck_claims_are_released_at_start_and_then_on_an_interval() -> None:
+    worker = FakeLoopWorker([0.0])
+    settings = WorkerLoopSettings(
+        poll_seconds=0, stale_processing_seconds=900, stale_check_seconds=10
+    )
+
+    _idle_loop(worker, settings, ticks=25)  # one simulated second per tick
+
+    assert worker.claim_releases == [900, 900, 900]
 
 
 def test_invoices_stuck_in_extraction_are_retried(tmp_path: Path) -> None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from contextlib import contextmanager
 from typing import Callable, Iterator
@@ -32,7 +32,7 @@ from app.sharepoint import SharePointClient, SharePointError
 from app.suppliers import SupplierStore
 from app.supplier_terms import SupplierTermsStore
 from app.workflow import clean_invoice_filename, prefixed_invoice_filename
-from app.statuses import REGISTRATION_STATUSES, Status
+from app.statuses import PROCESSING_STATUSES, REGISTRATION_STATUSES, Status
 from app.lifecycle.common import (
     PO_REGISTRATION_STATUSES,
     STATUS_FOLDERS,
@@ -40,6 +40,9 @@ from app.lifecycle.common import (
     default_po_registration,
     po_registration_setting_key,
 )
+
+# Saved with the status that ends a claim (see LifecycleBase._claimed).
+_CLAIM_ENDED: dict[str, object] = {"claimed_from_status": None, "claimed_at": None}
 
 
 class LifecycleBase:
@@ -145,10 +148,15 @@ class LifecycleBase:
         without ``status`` keeps the claim (an intermediate save); the last
         save must set the status. If anything fails before that, the invoice
         returns to its original status, so nothing is left in a status no
-        queue shows."""
+        queue shows. The original status is saved with the claim, so
+        release_stuck_claims can do the same if the process dies."""
         original = invoice.status
         if self.invoice_store.update_fields_if_status(
-            invoice.id, original, status=claim_status
+            invoice.id,
+            original,
+            status=claim_status,
+            claimed_from_status=original,
+            claimed_at=datetime.now(timezone.utc).isoformat(),
         ) is None:
             current = self._require_invoice(invoice.id)
             raise InvoiceLifecycleError(
@@ -157,6 +165,8 @@ class LifecycleBase:
             )
 
         def save(**fields: object) -> InvoiceRecord:
+            if "status" in fields:
+                fields.update(_CLAIM_ENDED)
             record = self.invoice_store.update_fields_if_status(
                 invoice.id, claim_status, **fields
             )
@@ -173,9 +183,39 @@ class LifecycleBase:
         except BaseException:
             # A no-op once save() has run: the claim status is gone by then.
             self.invoice_store.update_fields_if_status(
-                invoice.id, claim_status, status=original
+                invoice.id, claim_status, status=original, **_CLAIM_ENDED
             )
             raise
+
+    def release_stuck_claims(self, older_than_seconds: float) -> int:
+        """Put back invoices whose action never finished (a crash, or the
+        database out of reach when it ended). Only the status goes back: the
+        action is not repeated, so Purchase Ledger is told to check. Returns
+        how many were put back."""
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=older_than_seconds)
+        released = 0
+        for invoice in self.invoice_store.list_all_with_status(
+            list(PROCESSING_STATUSES)
+        ):
+            claimed_at = self._as_utc(invoice.claimed_at)
+            original = invoice.claimed_from_status
+            if original is None or claimed_at is None or claimed_at > cutoff:
+                continue
+            if self.invoice_store.update_fields_if_status(
+                invoice.id, invoice.status, status=original, **_CLAIM_ENDED
+            ) is None:
+                continue  # finished meanwhile
+            released += 1
+            self._log_purchase_ledger(
+                event_type="action_interrupted",
+                message=(
+                    f"An action on invoice {invoice.irj_number or invoice.original_filename} "
+                    f"was interrupted before it finished, so it is back in {original}. "
+                    "Check it and repeat the action."
+                ),
+                invoice_id=invoice.id,
+            )
+        return released
 
     def _transition(
         self,

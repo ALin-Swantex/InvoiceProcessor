@@ -66,6 +66,16 @@ def processing_approval(level: int) -> str:
     return f"Processing Approval {level}"
 
 
+# An invoice is in one of these only while an action works on it; one left there
+# was interrupted (see InvoiceLifecycle.release_stuck_claims).
+PROCESSING_STATUSES = (
+    Status.PROCESSING_CONFIRMATION,
+    Status.PROCESSING_UPDATE,
+    processing_approval(1),
+    processing_approval(2),
+)
+
+
 REGISTRATION_STATUSES = (
     Status.AWAITING_SAGE_REGISTRATION,
     Status.AWAITING_DYNAMICS_REGISTRATION,
