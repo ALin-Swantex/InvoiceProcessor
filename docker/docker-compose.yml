@@ -50,6 +50,22 @@ services:
       web:
         condition: service_healthy
 
+  # HTTPS in front of web, so other PCs can sign in with Microsoft. Needs
+  # docker/https/ (Caddyfile, cert.pem, key.pem); see "HTTPS" in README.md.
+  #   docker compose -f docker/docker-compose.yml --profile https up -d
+  https:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./https:/etc/caddy:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+    profiles: ["https"]
+
   # Sample data and local sign-in only: no .env, no secrets, no Azure.
   #   docker compose -f docker/docker-compose.yml --profile demo up demo   then open http://localhost:8001
   demo:

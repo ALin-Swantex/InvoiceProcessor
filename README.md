@@ -238,6 +238,23 @@ Open <http://localhost:8000>. Notes:
   `false` only for plain-HTTP local testing.
 - The desktop launcher is not used with Docker; Compose does its job.
 
+### HTTPS
+
+Microsoft sign-in from other PCs needs HTTPS: Entra accepts plain HTTP only for
+`localhost`. The `https` profile runs Caddy in front of the web app.
+
+1. Put the certificate and its private key in `docker/https/` (never committed)
+   as `cert.pem` and `key.pem`. An internal name with a certificate from your
+   own certificate authority is enough; no public domain is needed.
+2. Copy `docker/Caddyfile.example` to `docker/https/Caddyfile` and replace the
+   example names with the server's.
+3. In the Entra app registration, add `https://NAME/api/auth/microsoft/callback`
+   and `https://NAME/` as Web redirect URIs.
+4. In `.env` set `APP_PUBLIC_URL`, `AUTH_ENTRA_REDIRECT_URI` and
+   `AUTH_ENTRA_POST_LOGOUT_REDIRECT_URI` to that name, and
+   `AUTH_COOKIE_SECURE=true`.
+5. Run `docker compose -f docker/docker-compose.yml --profile https up -d`.
+
 ## Health check
 
 ```bash

@@ -4,6 +4,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+docker/https/
 *.py[cod]
 outlook_downloads/
 runtime_data/

@@ -1,0 +1,17 @@
+# Copy to docker/https/Caddyfile and replace the names. See "HTTPS" in README.md.
+
+invoice.example.com {
+	tls /etc/caddy/cert.pem /etc/caddy/key.pem
+	reverse_proxy web:8000
+}
+
+# Sign-in only works on the name registered in Entra, so the short name and
+# plain HTTP are sent there.
+invoice {
+	tls /etc/caddy/cert.pem /etc/caddy/key.pem
+	redir https://invoice.example.com{uri}
+}
+
+http:// {
+	redir https://invoice.example.com{uri}
+}
