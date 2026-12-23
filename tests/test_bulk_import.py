@@ -910,3 +910,16 @@ def test_a_po_supplier_with_a_second_approver_without_an_email_still_warns(
     route = matrix.find_exact("Brand New Co", "Wire Ltd")
     assert route is not None and route.is_po_supplier
     assert "Add email addresses for: Graham." in summary.rows[0].reason
+
+
+def test_paid_in_advance_suppliers_import_without_a_warning(tmp_path) -> None:
+    # Paid before the invoice arrives: no approver, and no payment afterwards.
+    summary, matrix = _import_rows(
+        tmp_path,
+        [["Brand New Co", "Color Print", "ACC-1", "Foreign POA", None, None,
+          "Paid in advance", None, None, None]],
+    )
+
+    assert [row.status for row in summary.rows] == ["imported"]
+    route = matrix.find_exact("Brand New Co", "Color Print")
+    assert route is not None and route.is_paid_in_advance and route.is_po_supplier

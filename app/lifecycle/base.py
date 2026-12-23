@@ -312,6 +312,10 @@ class LifecycleBase:
         route = self.approval_matrix_store.find(company, supplier)
         return route is not None and route.is_po_supplier
 
+    def _is_paid_in_advance(self, company: str, supplier: str) -> bool:
+        route = self.approval_matrix_store.find(company, supplier)
+        return route is not None and route.is_paid_in_advance
+
     def _missing_po_number(
         self, company: str | None, supplier: str | None, po_number: str | None
     ) -> str | None:

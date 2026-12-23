@@ -233,6 +233,7 @@ def _matrix_entry_response(entry: ApprovalMatrixEntry) -> dict[str, object]:
         "approver2_name": entry.approver2.name if entry.approver2 else None,
         "approver2_email": entry.approver2.email if entry.approver2 else None,
         "po_supplier": entry.is_po_supplier,
+        "paid_in_advance": entry.is_paid_in_advance,
     }
 
 

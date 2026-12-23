@@ -460,6 +460,29 @@ class ConfirmationStage(LifecycleBase):
                     invoice_id=invoice_id,
                 )
                 return record
+            if self._is_paid_in_advance(
+                str(invoice.company or ""), str(invoice.supplier or "")
+            ):
+                # Already paid before the invoice came in, so it skips the
+                # payment sections and waits for bank reconciliation.
+                record = self._transition(
+                    invoice,
+                    Status.PAID,
+                    payment_method="Paid in advance",
+                    po_query_notes=po_history or notes,
+                    po_query_category=None,
+                    po_query_contact=None,
+                )
+                self._log_purchase_ledger(
+                    event_type="paid",
+                    message=(
+                        f"Invoice {invoice.irj_number} matched against PO "
+                        f"{invoice.po_number} by {recorded_by}; it was paid in "
+                        "advance and is awaiting bank reconciliation."
+                    ),
+                    invoice_id=invoice_id,
+                )
+                return record
             record = self._transition(
                 invoice,
                 Status.APPROVED,

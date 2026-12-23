@@ -359,7 +359,9 @@ function renderAdminMatrixTable() {
       { label: "Supplier company", value: m => m.supplier },
       {
         label: "Approver 1",
-        value: m => m.po_supplier
+        value: m => m.paid_in_advance
+          ? "Paid in advance, PO matching then bank reconciliation"
+          : m.po_supplier
           ? "PO supplier, approved by PO matching"
           : m.approver1_email
           ? `${m.approver1_name} <${m.approver1_email}>`

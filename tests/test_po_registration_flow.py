@@ -500,3 +500,88 @@ def test_admin_can_save_a_po_supplier_route_but_not_a_person_without_an_email(
     )
     assert person.status_code == 200
     assert person.json()["po_supplier"] is False
+
+
+def _make_paid_in_advance(lifecycle) -> None:
+    """Mark Supplier Ltd as paid in advance by Acme: paid before its invoice
+    arrives, so the invoice needs no approver and no payment."""
+    routes = lifecycle.approval_matrix_store
+    entry = routes.find_exact("Acme Trading Ltd", "Supplier Ltd")
+    routes.update(
+        entry.id, approver1_name="Paid in advance", approver1_email="",
+        approver2_name=None, approver2_email=None,
+    )
+
+
+def test_a_paid_in_advance_invoice_goes_from_po_matching_to_bank_reconciliation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lifecycle, store, invoice_id, moves, emails = _lifecycle(
+        tmp_path, monkeypatch, system="card_manager"
+    )
+    # Its payment method would send it to a payment section; it must not.
+    lifecycle.supplier_terms_store.upsert(
+        company="Acme Trading Ltd", supplier="Supplier Ltd", default_payment_method="Foreign POA"
+    )
+    _make_paid_in_advance(lifecycle)
+    assert _registered(lifecycle, invoice_id).status == "Awaiting PO Matching"
+
+    queried = lifecycle.record_po_match(
+        invoice_id,
+        matched=False,
+        notes="Invoice is for 12 cartons, we paid for 10",
+        purchasing_contact="bal@example.test",
+        recorded_by="Pat",
+    )
+    assert queried.status == "PO Query / Matching Issue"
+    assert [email["recipient"] for email in emails] == ["bal@example.test"]
+
+    resolved = lifecycle.record_po_match(
+        invoice_id, matched=True, notes="Bal confirmed 12 were paid for", recorded_by="Pat"
+    )
+
+    assert resolved.status == "Paid / Awaiting Bank Reconciliation"
+    assert resolved.payment_method == "Paid in advance"
+    assert "Invoice is for 12 cartons" in resolved.po_query_notes
+    assert "Bal confirmed 12 were paid for" in resolved.po_query_notes
+    assert moves[-1] == "Invoices/Acme Trading Ltd/Paid"
+    assert not [m for m in moves if "Approved for payment" in m]
+
+    reconciled = lifecycle.mark_reconciled(
+        invoice_id, reconciliation_date="2026-12-23", notes=None, recorded_by="Pat"
+    )
+    assert reconciled.status == "Reconciled / Complete"
+
+
+def test_a_paid_in_advance_invoice_cannot_be_confirmed_without_its_po_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lifecycle, store, invoice_id, moves, _ = _lifecycle(
+        tmp_path, monkeypatch, system="card_manager"
+    )
+    _make_paid_in_advance(lifecycle)
+
+    with pytest.raises(InvoiceLifecycleError, match="needs its PO number"):
+        lifecycle.confirm_and_route(
+            invoice_id, **{**PO_FIELDS, "purchase_order_number": None}
+        )
+    assert store.get(invoice_id).irj_number is None
+    assert moves == []
+
+
+def test_admin_can_save_a_paid_in_advance_route_without_an_email(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    login(client, "admin", "ChangeMe-Admin1!")
+
+    saved = client.post(
+        "/api/admin/approval-matrix",
+        json={
+            "company": "Acme Trading Ltd",
+            "supplier": "Supplier Ltd",
+            "approver1_name": "Paid in advance",
+            "approver1_email": "",
+        },
+    )
+
+    assert saved.status_code == 200
+    assert saved.json()["paid_in_advance"] is True

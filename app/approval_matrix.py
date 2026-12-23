@@ -11,6 +11,9 @@ ALL_COMPANIES = "*"
 # What the Approver 1 column says, with no email, for a supplier that is always
 # on a purchase order. Matching the PO is the approval, so nobody is named.
 _PO_SUPPLIER_NAMES = {"po supplier", "po", "card manager"}
+# A PO supplier that is paid before its invoice arrives: once matched, the
+# invoice goes straight to bank reconciliation, not to a payment section.
+_PAID_IN_ADVANCE_NAMES = {"paid in advance"}
 
 
 # ---------------------------------------------------------------------------
@@ -42,10 +45,24 @@ class ApprovalMatrixEntry:
     def is_po_supplier(self) -> bool:
         return is_po_supplier_route(self.approver1.name, self.approver1.email)
 
+    @property
+    def is_paid_in_advance(self) -> bool:
+        return is_paid_in_advance_route(self.approver1.name, self.approver1.email)
+
 
 def is_po_supplier_route(approver1_name: str | None, approver1_email: str | None) -> bool:
     return (
-        (approver1_name or "").strip().casefold() in _PO_SUPPLIER_NAMES
+        (approver1_name or "").strip().casefold()
+        in _PO_SUPPLIER_NAMES | _PAID_IN_ADVANCE_NAMES
+        and not (approver1_email or "").strip()
+    )
+
+
+def is_paid_in_advance_route(
+    approver1_name: str | None, approver1_email: str | None
+) -> bool:
+    return (
+        (approver1_name or "").strip().casefold() in _PAID_IN_ADVANCE_NAMES
         and not (approver1_email or "").strip()
     )
 
