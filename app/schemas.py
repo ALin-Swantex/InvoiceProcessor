@@ -51,6 +51,8 @@ class InvoiceDetailsRequest(BaseModel):
     # list response, so only finite numbers are accepted.
     invoice_value: float | None = Field(None, allow_inf_nan=False)
     currency: str | None = "GBP"
+    # The total before VAT; invoice_value includes VAT.
+    net_value: float | None = Field(None, allow_inf_nan=False)
 
 
 class InvoiceConfirmRequest(InvoiceDetailsRequest):

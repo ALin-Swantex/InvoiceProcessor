@@ -44,6 +44,7 @@ class ConfirmationStage(LifecycleBase):
         invoice_date: str | None,
         invoice_value: float | None,
         currency: str | None,
+        net_value: float | None = None,
         override_duplicate: bool = False,
         recorded_by: str = "Purchase Ledger",
         correction_reason: str | None = None,
@@ -66,6 +67,7 @@ class ConfirmationStage(LifecycleBase):
             invoice_date=invoice_date,
             invoice_value=invoice_value,
             currency=currency,
+            net_value=net_value,
             override_duplicate=override_duplicate,
             recorded_by=recorded_by,
             correction_reason=correction_reason,
@@ -82,6 +84,7 @@ class ConfirmationStage(LifecycleBase):
         invoice_date: str | None,
         invoice_value: float | None,
         currency: str | None,
+        net_value: float | None = None,
         recorded_by: str,
     ) -> InvoiceRecord:
         """Correct an invoice waiting in Sage, Dynamics or Card Manager
@@ -136,6 +139,7 @@ class ConfirmationStage(LifecycleBase):
             "po_number": (purchase_order_number or "").strip() or None,
             "invoice_date": invoice_date,
             "invoice_value": invoice_value,
+            "net_value": net_value,
             "currency": currency,
         }
         changes = [
@@ -161,6 +165,7 @@ class ConfirmationStage(LifecycleBase):
                 invoice_date=invoice_date,
                 invoice_value=invoice_value,
                 currency=currency,
+                net_value=net_value,
                 override_duplicate=True,  # checked above
                 recorded_by=recorded_by,
                 correction_reason=f"{recorded_by} edited the invoice details.",
@@ -190,6 +195,7 @@ class ConfirmationStage(LifecycleBase):
         invoice_date: str | None,
         invoice_value: float | None,
         currency: str | None,
+        net_value: float | None = None,
         override_duplicate: bool,
         recorded_by: str,
         correction_reason: str | None,
@@ -217,6 +223,7 @@ class ConfirmationStage(LifecycleBase):
             "po_number": purchase_order_number or None,
             "invoice_date": invoice_date,
             "invoice_value": invoice_value,
+            "net_value": net_value,
             "currency": currency,
         }
         original_fields: dict[str, object] = {}

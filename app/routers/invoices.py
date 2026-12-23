@@ -526,6 +526,7 @@ def confirm_and_route_invoice(
         invoice_date=request.invoice_date,
         invoice_value=request.invoice_value,
         currency=request.currency,
+        net_value=request.net_value,
         override_duplicate=request.override_duplicate,
         recorded_by=user.display_name,
         correction_reason=request.correction_reason,

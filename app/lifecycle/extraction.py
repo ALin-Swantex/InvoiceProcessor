@@ -189,6 +189,7 @@ class ExtractionStage(LifecycleBase):
             "po_number": result.purchase_order_number,
             "invoice_date": result.invoice_date,
             "invoice_value": result.invoice_value,
+            "net_value": result.net_value,
             "currency": result.currency,
         }
         extraction_metadata = {
@@ -338,6 +339,7 @@ class ExtractionStage(LifecycleBase):
                 purchase_order_number=record.po_number,
                 invoice_date=record.invoice_date,
                 invoice_value=record.invoice_value,
+                net_value=record.net_value,
                 currency=record.currency,
                 recorded_by=AUTO_CONFIRM_ACTOR,
             )

@@ -47,6 +47,9 @@ LIFECYCLE_COLUMNS: dict[str, str] = {
     "invoice_type": "TEXT",
     "invoice_date": "TEXT",
     "invoice_value": "REAL",
+    # The total before VAT, when the invoice shows it; invoice_value is the
+    # total payable including VAT.
+    "net_value": "REAL",
     "currency": "TEXT",
     "ai_confidence": "REAL",
     "ai_field_confidences": "TEXT",
@@ -136,6 +139,7 @@ class InvoiceRecord:
     invoice_type: str | None = None
     invoice_date: str | None = None
     invoice_value: float | None = None
+    net_value: float | None = None
     currency: str | None = None
     ai_confidence: float | None = None
     ai_field_confidences: str | None = None

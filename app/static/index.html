@@ -153,6 +153,9 @@
         <label>Value
           <input id="invoice-details-value" type="number" step="0.01" inputmode="decimal">
         </label>
+        <label>Value before VAT
+          <input id="invoice-details-net-value" type="number" step="0.01" inputmode="decimal">
+        </label>
         <label>Currency
           <input id="invoice-details-currency" maxlength="3" autocapitalize="characters">
         </label>
@@ -388,6 +391,9 @@
                 </label>
                 <label>Invoice value
                   <input id="preview-value" type="number" step="0.01" inputmode="decimal" placeholder="0.00">
+                </label>
+                <label>Value before VAT
+                  <input id="preview-net-value" type="number" step="0.01" inputmode="decimal" placeholder="0.00">
                 </label>
                 <label>Currency
                   <input id="preview-currency" value="GBP" placeholder="GBP" maxlength="3" autocapitalize="characters">

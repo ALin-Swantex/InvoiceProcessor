@@ -271,6 +271,7 @@ function applyPreviewConfidence(invoice) {
     "preview-po": "purchase_order_number",
     "preview-invoice-date": "invoice_date",
     "preview-value": "invoice_value",
+    "preview-net-value": "net_amount",
     "preview-currency": "currency",
   };
   for (const [elementId, fieldName] of Object.entries(fields)) {
@@ -400,6 +401,15 @@ function formatMoney(value, currency) {
   if (value === null || value === undefined || value === "") return "—";
   if (!Number.isFinite(Number(value))) return String(value);
   return formatMetricMoney(value, currency);
+}
+
+// The total including VAT, with the total before VAT in brackets when the
+// invoice shows it, e.g. "£420.00 (£350.00 ex VAT)". Null without a total.
+function formatInvoiceValue(invoice) {
+  if (invoice.invoice_value == null || invoice.invoice_value === "") return null;
+  const total = formatMoney(invoice.invoice_value, invoice.currency);
+  if (invoice.net_value == null || invoice.net_value === "") return total;
+  return `${total} (${formatMoney(invoice.net_value, invoice.currency)} ex VAT)`;
 }
 
 // Short, unique description of an invoice for screen-reader

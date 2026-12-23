@@ -159,6 +159,8 @@ class ExtractionResult:
     # document text): together with a missing required field, the only reason
     # to pay for a second opinion.
     failed_checks: tuple[str, ...] = ()
+    # The total before VAT, when the invoice shows it (invoice_value includes VAT).
+    net_value: float | None = None
 
     def field_confidences_json(self) -> str:
         return json.dumps(self.field_confidences, sort_keys=True)
@@ -881,13 +883,15 @@ class ClaudeInvoiceExtractor:
             purchase_order_number=values["purchase_order_number"],
             invoice_date=values["invoice_date"],
             invoice_value=values["invoice_value"],
+            net_value=values["net_amount"],
             currency=values["currency"],
             confidence=0.0,  # set by _assess
             needs_review=bool(warnings),
             field_confidences={
                 name: score
                 for name, score in scores.items()
-                if name in REQUIRED_FIELDS or name == "purchase_order_number"
+                if name in REQUIRED_FIELDS
+                or name in ("purchase_order_number", "net_amount")
                 if score > 0.0
             },
             warnings=tuple(warnings),

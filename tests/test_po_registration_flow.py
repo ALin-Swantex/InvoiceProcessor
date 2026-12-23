@@ -585,3 +585,23 @@ def test_admin_can_save_a_paid_in_advance_route_without_an_email(tmp_path: Path)
 
     assert saved.status_code == 200
     assert saved.json()["paid_in_advance"] is True
+
+
+def test_the_value_before_vat_is_saved_at_confirmation_and_can_be_corrected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lifecycle, store, invoice_id, _, _ = _lifecycle(
+        tmp_path, monkeypatch, system="dynamics"
+    )
+
+    routed = lifecycle.confirm_and_route(
+        invoice_id, **{**PO_FIELDS, "invoice_value": 420.0}, net_value=350.0
+    )
+    assert (routed.invoice_value, routed.net_value) == (420.0, 350.0)
+
+    edited = lifecycle.edit_invoice_details(
+        invoice_id, **{**PO_FIELDS, "invoice_value": 420.0}, net_value=340.0,
+        recorded_by="Pat",
+    )
+    assert edited.net_value == 340.0
+    assert store.get(invoice_id).net_value == 340.0

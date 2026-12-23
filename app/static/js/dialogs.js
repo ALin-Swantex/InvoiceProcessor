@@ -54,9 +54,7 @@ async function collectDomesticPayment(invoice) {
   document.getElementById("payment-reference").value = "";
   document.getElementById("payment-supplier-context").textContent = [
     invoiceAccessibleName(invoice) || invoice.supplier || "Supplier",
-    invoice.invoice_value == null || invoice.invoice_value === ""
-      ? ""
-      : formatMoney(invoice.invoice_value, invoice.currency),
+    formatInvoiceValue(invoice),
   ].filter(Boolean).join(" · ");
 
   return modalForm(dialog, form, document.getElementById("payment-cancel"), () => ({
@@ -147,6 +145,7 @@ async function collectInvoiceDetails(invoice, error = "") {
   field("po").value = invoice.po_number || "";
   field("date").value = invoice.invoice_date || "";
   field("value").value = invoice.invoice_value ?? "";
+  field("net-value").value = invoice.net_value ?? "";
   field("currency").value = invoice.currency || "GBP";
   field("error").textContent = error;
 
@@ -162,6 +161,7 @@ async function collectInvoiceDetails(invoice, error = "") {
       purchase_order_number: field("po").value.trim() || null,
       invoice_date: field("date").value || null,
       invoice_value: field("value").value === "" ? null : Number(field("value").value),
+      net_value: field("net-value").value === "" ? null : Number(field("net-value").value),
       currency: field("currency").value.trim().toUpperCase() || "GBP",
     };
   });

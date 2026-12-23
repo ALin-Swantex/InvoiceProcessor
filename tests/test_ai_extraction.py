@@ -519,6 +519,10 @@ def test_amounts_that_add_up_pass(tmp_path: Path) -> None:
     result = extractor.extract(write_pdf(tmp_path / "invoice.pdf"))
 
     assert result.needs_review is False
+    # The total before VAT is kept alongside the total including VAT.
+    assert result.invoice_value == 1250.75
+    assert result.net_value == 1042.29
+    assert "net_amount" in result.field_confidences
 
 
 def test_company_must_be_a_configured_company(tmp_path: Path) -> None:

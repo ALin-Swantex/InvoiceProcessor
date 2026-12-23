@@ -72,6 +72,7 @@ async function showInvoice(invoice) {
     setValue("preview-po", invoice.po_number);
     setValue("preview-invoice-date", invoice.invoice_date);
     setValue("preview-value", invoice.invoice_value);
+    setValue("preview-net-value", invoice.net_value);
     setValue("preview-currency", invoice.currency || "GBP");
     setValue("correction-reason", invoice.correction_reason);
     applyPreviewConfidence(invoice);
@@ -691,7 +692,7 @@ function invoiceAnalysisHtml(invoice, includePdf = true) {
                       ${analysisField("Supplier invoice no.", invoice.supplier_invoice_number, confidences.supplier_invoice_number)}
                       ${analysisField("PO number", invoice.po_number, confidences.purchase_order_number)}
                       ${analysisField("Invoice date", invoice.invoice_date ? formatUkDate(invoice.invoice_date) : null, confidences.invoice_date)}
-                      ${analysisField("Invoice value", invoice.invoice_value == null || invoice.invoice_value === "" ? null : formatMoney(invoice.invoice_value, invoice.currency), confidences.invoice_value)}
+                      ${analysisField("Invoice value", formatInvoiceValue(invoice), confidences.invoice_value)}
                       ${analysisField("Currency", invoice.currency, confidences.currency)}
                     </dl>
                     ${correctionFeedbackHtml(invoice)}
@@ -843,6 +844,9 @@ async function submitConfirm(overrideDuplicate) {
     invoice_date: document.getElementById("preview-invoice-date").value || null,
     invoice_value: document.getElementById("preview-value").value
       ? Number(document.getElementById("preview-value").value)
+      : null,
+    net_value: document.getElementById("preview-net-value").value
+      ? Number(document.getElementById("preview-net-value").value)
       : null,
     currency: document.getElementById("preview-currency").value || "GBP",
     override_duplicate: overrideDuplicate,
